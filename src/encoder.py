@@ -3,6 +3,7 @@ from sklearn.feature_extraction.text import (
     TfidfVectorizer,
     ENGLISH_STOP_WORDS,
 )
+from sentence_transformers import SentenceTransformer
 import re
 from nltk.stem import SnowballStemmer
 from scipy.sparse import find, spmatrix
@@ -10,7 +11,9 @@ from src.loader import load_dataset
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
+from pathlib import Path
 
+CACHE_DIR = Path(".cache")
 stemmer = SnowballStemmer(language="english")
 token_pattern = re.compile(r"(?u)\b\w\w+\b")
 
@@ -104,6 +107,42 @@ def corpus_words_freq_distrib(
 def encode_query(query: str, vectorizer: CountVectorizer) -> spmatrix:
     """Encode a query of multiple keywords using the vectorizer of the corpus."""
     return vectorizer.transform([query])
+
+
+def encode_dense_matrix(corpus: dict):
+    """Encode corpus data on a sentence-transforme embedding using the model all-MiniLM-L6-v2.
+
+    Returns:
+        np.ndarray: the embedding converting in numpy format.
+        SentenceTransformer: the model.
+        list[str]: the document's ids.
+        list[str]: the document's titles.
+    """
+    print("dense matrix encoder")
+    doc_ids = list(corpus.keys())
+    doc_titles = [corpus[doc_id]["title"] for doc_id in corpus]
+    cache_path = CACHE_DIR / "dense_matrix_titles.npy"
+    model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+
+    if cache_path.exists():
+        X_corpus = np.load(cache_path)
+        print("Cache file found and loaded.")
+        return X_corpus, model, doc_ids, doc_titles
+
+    print("encoding dense matrix embedding ...")
+    X_corpus = model.encode(
+        doc_titles,
+        batch_size=64,
+        show_progress_bar=True,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+    )
+
+    print("embedding saved in cache.")
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    np.save(cache_path, X_corpus)
+
+    return X_corpus, model, doc_ids, doc_titles
 
 
 if __name__ == "__main__":
