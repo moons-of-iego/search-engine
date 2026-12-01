@@ -7,6 +7,7 @@ import numpy as np
 
 
 def get_avg_score(qrels_valid: dict):
+    """Get accuracy score for each query."""
     ratios = []
     for docs in qrels_valid.values():
         ratios.append(sum(docs.values()) / len(docs))
@@ -14,6 +15,7 @@ def get_avg_score(qrels_valid: dict):
 
 
 def plot_ratios_distribution(ratios: list[float]):
+    """Plot the accuracy score distribution."""
     sns.set_theme(style="whitegrid")
     plt.figure(figsize=(8, 5))
 
@@ -49,6 +51,7 @@ def plot_ratios_distribution(ratios: list[float]):
 
 
 def query_example(qrels: dict, corpus: dict, queries: dict):
+    """Get an example of the query structure."""
     example_query_id = next(iter(qrels))
     candidates = qrels[example_query_id]
     positive_ids = [doc_id for doc_id, score in candidates.items() if score == 1]

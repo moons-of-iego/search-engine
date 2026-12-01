@@ -67,6 +67,7 @@ def encode_matrix_tfidf(corpus: dict) -> tuple:
 
 
 def print_feats(v, features, top_n=30):
+    """Function given by the instructions."""
     _, ids, values = find(v)
     feats = [(ids[i], values[i], features[ids[i]]) for i in range(len(list(ids)))]
     top_feats = sorted(feats, key=lambda x: x[1], reverse=True)[0:top_n]
