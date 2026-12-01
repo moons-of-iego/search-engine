@@ -66,7 +66,7 @@ def encode_matrix_tfidf(corpus: dict) -> tuple:
     vectorizer = TfidfVectorizer(tokenizer=tokeniser, token_pattern=None, min_df=2)
     X_corpus = vectorizer.fit_transform(doc_titles)
 
-    return X_corpus, vectorizer, doc_ids
+    return X_corpus, vectorizer, doc_ids, doc_titles
 
 
 def print_feats(v, features, top_n=30):

@@ -89,3 +89,47 @@ Tous les encodages développés sont dans le module `src.encoder`.
   ![Mots les plus fréquents dans le corpus (encodage TFxIDF)](results/words_frequency_tfidf.png)
 
   > On observe que les mots plus fréquents apportent beaucoup plus d'information que les mots-outils, et que le stemming a produit certaines expresssions qui ont un fort sens sémantique mais n'existent pas dans le dictionnaire, comme "_analysi_".
+
+#### Encodages par matrice dense
+
+- `encode_dense_matrix` réalise un encodage par Transformer en utilisant la librairie `sentence-transformers` et le modèle `all-MiniLM-L6-v2`. Ce type d'encodage permet d'établir des connexions entre les différents mots du corpus en exploitant le mécanisme de "self-attention". Ce n'est pas seulement le mot qui est considéré mais plutôt son sens sémantique: par conséquent, cette solution permet d'aller au-delà de la limite des synonymes.
+
+### Moteur de recherche
+
+Tous les moteurs développés le sont dans le module `src.engine`.
+
+Ces moteurs ont un format d'entrée et de sorties standardisées pour pouvoir être interchangées dans des fonctions de plus haut niveau les appelant pour calculer leur performance.  
+Ils ont la même structure: ils réalisent l'encodage de la requête d'entrée dans le même espace que le corpus d'entrée, puis calculent le score de similarité entre la requête et tous les documents du corpus. Ils renvoient un tableau classant les id, titres et scores selon les scores décroissants.
+
+### Calcul de performance
+
+Les métriques de performance sont développés dans le module `src.metrics`.
+
+La performance est mesurée par 4 métriques: la précision, le rappel, la F-mesure et l'AUC. Une fonction permet aussi de tracer la courbe ROC moyenne sur toutes les requêtes, chacune calculés sur son mini-corpus.
+
+### Pipeline bout en bout
+
+Les pipelines bout en bout permettant d'obtenir en un appel les performances d'un moteur donné sont développés dans le module `src.main`.
+
+Deux fonctions de recherche sont proposées:
+
+- `search_v1` permet d'obtenir les résultats pour une requête donnée fournie en entrée de la fonction.
+- `search_v2` permet d'obtenir les métriques d'évaluation de la performance calculée sur l'intégralité du jeu de requêtes de validation.
+
+## Résultats
+
+### Approche par matrice creuse vs matrice dense
+
+| Métrique        | Approche Creuse (`TFxIDF`) | Approche Dense (`all-MiniLM-L6-v2`) |    Gain relatif     |
+| :-------------- | :------------------------: | :---------------------------------: | :-----------------: |
+| **Precision@5** |          `0.5300`          |            **`0.8097`**             | +52.8 % (`+0.2797`) |
+| **Recall@5**    |          `0.5376`          |            **`0.8217`**             | +52.8 % (`+0.2841`) |
+| **F1@5**        |          `0.5332`          |            **`0.8147`**             | +52.8 % (`+0.2815`) |
+| **ROC AUC**     |          `0.7462`          |            **`0.9595`**             | +28.6 % (`+0.2133`) |
+
+|                                                  |                                                      |
+| :----------------------------------------------- | :--------------------------------------------------- |
+| ![Courbe ROC TFxIDF](results/ROC_AUC_sparse.png) | ![Courbe ROC Transformer](results/ROC_AUC_dense.png) |
+| Courbe ROC — moteur TFxIDF                       | Courbe ROC — moteur Transformer                      |
+
+On observe une nette amélioration des résultats des résultats avec le moteur basé sur matrice dense. La F-mesure est 50% meilleure, et la courbe ROC s'approche beaucoup plus du cas idéal et converge rapidement vers son plafond.

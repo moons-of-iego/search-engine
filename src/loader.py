@@ -93,4 +93,6 @@ def load_dataset():
 
 
 if __name__ == "__main__":
-    load_dataset()
+    corpus, queries, qrels = load_dataset()
+    print(qrels["feef5abe52b21ffc198a9f439ec49151c545ef12"])
+    print(queries["feef5abe52b21ffc198a9f439ec49151c545ef12"])
