@@ -18,10 +18,14 @@ stemmer = SnowballStemmer(language="english")
 token_pattern = re.compile(r"(?u)\b\w\w+\b")
 
 
-def encode_matrix(corpus: dict) -> tuple[spmatrix, CountVectorizer, list[str]]:
+def encode_matrix(
+    corpus: dict, add_text: bool = True
+) -> tuple[spmatrix, CountVectorizer, list[str]]:
     """
     Encode corpus data on a Bag-of_words matrix. Each line represent a corpus document title and each column is a word.
     Each cell count the number of apparitions of the word on the title.
+    Args:
+        add_text (bool): Set to True to include the abstract on the data to encode. If False, only the titles are considered. Defaults to False.
 
     Returns:
         spmatrix: the sparse matrix Terms x Documents (a row is a term, a col is a document)
@@ -29,9 +33,15 @@ def encode_matrix(corpus: dict) -> tuple[spmatrix, CountVectorizer, list[str]]:
         list[str]: the document's ids.
     """
     doc_ids = list(corpus.keys())
-    doc_titles = [corpus[doc_id]["title"] for doc_id in corpus]
+    if add_text:
+        doc_data = [
+            f"{corpus[doc_id]['title']}. {corpus[doc_id].get('text', '')}"
+            for doc_id in corpus
+        ]
+    else:
+        doc_data = [corpus[doc_id]["title"] for doc_id in corpus]
     vectorizer = CountVectorizer()
-    X_corpus = vectorizer.fit_transform(doc_titles)
+    X_corpus = vectorizer.fit_transform(doc_data)
 
     return X_corpus, vectorizer, doc_ids
 
@@ -50,7 +60,7 @@ def tokeniser(text: str) -> list[str]:
     return [stemmer.stem(token) for token in tokens if token not in ENGLISH_STOP_WORDS]
 
 
-def encode_matrix_tfidf(corpus: dict) -> tuple:
+def encode_matrix_tfidf(corpus: dict, add_text: bool = False) -> tuple:
     """
     Encode corpus data on a TFxIDF matrix. Each line represent a corpus document title and each column is a word.
     Each cell is the TFxIDF score of the col word in the row document.
@@ -62,11 +72,17 @@ def encode_matrix_tfidf(corpus: dict) -> tuple:
         list[str]: the document's ids.
     """
     doc_ids = list(corpus.keys())
-    doc_titles = [corpus[doc_id]["title"] for doc_id in corpus]
+    if add_text:
+        doc_data = [
+            f"{corpus[doc_id]['title']}. {corpus[doc_id].get('text', '')}"
+            for doc_id in corpus
+        ]
+    else:
+        doc_data = [corpus[doc_id]["title"] for doc_id in corpus]
     vectorizer = TfidfVectorizer(tokenizer=tokeniser, token_pattern=None, min_df=2)
-    X_corpus = vectorizer.fit_transform(doc_titles)
+    X_corpus = vectorizer.fit_transform(doc_data)
 
-    return X_corpus, vectorizer, doc_ids, doc_titles
+    return X_corpus, vectorizer, doc_ids, doc_data
 
 
 def print_feats(v, features, top_n=30):
@@ -104,34 +120,48 @@ def corpus_words_freq_distrib(
     plt.show()
 
 
-def encode_query(query: str, vectorizer: CountVectorizer) -> spmatrix:
+def encode_query(query: str, vectorizer: CountVectorizer | TfidfVectorizer) -> spmatrix:
     """Encode a query of multiple keywords using the vectorizer of the corpus."""
     return vectorizer.transform([query])
 
 
-def encode_dense_matrix(corpus: dict):
+def encode_dense_matrix(corpus: dict, add_text: bool = False):
     """Encode corpus data on a sentence-transforme embedding using the model all-MiniLM-L6-v2.
+    Args:
+        add_text (bool): Set to True to include the abstract on the data to encode. If False, only the titles are considered. Defaults to False.
 
     Returns:
         np.ndarray: the embedding converting in numpy format.
         SentenceTransformer: the model.
         list[str]: the document's ids.
-        list[str]: the document's titles.
+        list[str]: the document's data (only the title, or the title + the text)
     """
     print("dense matrix encoder")
+    model_name = "BAAI/bge-base-en-v1.5"
+
     doc_ids = list(corpus.keys())
-    doc_titles = [corpus[doc_id]["title"] for doc_id in corpus]
-    cache_path = CACHE_DIR / "dense_matrix_titles.npy"
-    model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+    if add_text:
+        doc_data = [
+            f"{corpus[doc_id]['title']}. {corpus[doc_id].get('text', '')}"
+            for doc_id in corpus
+        ]
+    else:
+        doc_data = [corpus[doc_id]["title"] for doc_id in corpus]
+    cache_path = (
+        CACHE_DIR / f"dense_matrix_data_{model_name.split("/")[-1]}.npy"
+        if add_text
+        else CACHE_DIR / f"dense_matrix_titles_{model_name.split("/")[-1]}.npy"
+    )
+    model = SentenceTransformer(model_name)
 
     if cache_path.exists():
         X_corpus = np.load(cache_path)
         print("Cache file found and loaded.")
-        return X_corpus, model, doc_ids, doc_titles
+        return X_corpus, model, doc_ids, doc_data
 
     print("encoding dense matrix embedding ...")
     X_corpus = model.encode(
-        doc_titles,
+        doc_data,
         batch_size=64,
         show_progress_bar=True,
         normalize_embeddings=True,
@@ -142,7 +172,7 @@ def encode_dense_matrix(corpus: dict):
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.save(cache_path, X_corpus)
 
-    return X_corpus, model, doc_ids, doc_titles
+    return X_corpus, model, doc_ids, doc_data
 
 
 if __name__ == "__main__":

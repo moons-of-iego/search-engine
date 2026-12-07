@@ -10,7 +10,7 @@ query = (
 query2 = "Gaussian Process Regression Networks"
 
 
-def search_v1(encode_fn, search_fn, query: str):
+def search_v1(encode_fn, search_fn, query: str, add_text: bool = False):
     """Performs the search for a particular query.
 
     Args:
@@ -19,12 +19,14 @@ def search_v1(encode_fn, search_fn, query: str):
         query (str): the query to search.
     """
     corpus, _, _ = load_dataset()
-    X_corpus, encoder, doc_ids, _ = encode_fn(corpus)
+    X_corpus, encoder, doc_ids, _ = encode_fn(corpus, add_text)
     result = search_fn(corpus, X_corpus, encoder, doc_ids, query=query)
     print(result.to_string(index=False))
 
 
-def search_v2(encode_fn, search_fn, nb_queries: int | None = 5) -> dict:
+def search_v2(
+    encode_fn, search_fn, nb_queries: int | None = 5, add_text: bool = False
+) -> dict:
     """Performs the search using the given encoder and search engine. Allows the search for some random queries with plotting of the result or the search for the whole requests set.
 
     Args:
@@ -36,7 +38,7 @@ def search_v2(encode_fn, search_fn, nb_queries: int | None = 5) -> dict:
         dict: the results of the search.
     """
     corpus, queries, qrels = load_dataset()
-    X_corpus, encoder, doc_ids, doc_titles = encode_fn(corpus)
+    X_corpus, encoder, doc_ids, doc_titles = encode_fn(corpus, add_text)
     id_to_idx = {doc_id: idx for idx, doc_id in enumerate(doc_ids)}
 
     if nb_queries is None:
@@ -81,7 +83,7 @@ if __name__ == "__main__":
     results_sparse = search_v2(
         encode_fn=encode_matrix_tfidf, search_fn=search_engine_sparse, nb_queries=None
     )
-    print("==== Results TFxIDF ====")
+    print("==== Results TFxIDF (only titles) ====")
     compute_metrics(results_sparse)
 
     print("")
@@ -91,5 +93,27 @@ if __name__ == "__main__":
         search_fn=search_engine_transformer,
         nb_queries=None,
     )
-    print("===== Results Transformer =====")
+    print("===== Results Transformer (only titles) =====")
+    compute_metrics(results_dense)
+
+    print("")
+
+    results_sparse = search_v2(
+        encode_fn=encode_matrix_tfidf,
+        search_fn=search_engine_sparse,
+        nb_queries=None,
+        add_text=True,
+    )
+    print("==== Results TFxIDF (including abstracts) ====")
+    compute_metrics(results_sparse)
+
+    print("")
+
+    results_dense = search_v2(
+        encode_fn=encode_dense_matrix,
+        search_fn=search_engine_transformer,
+        nb_queries=None,
+        add_text=True,
+    )
+    print("===== Results Transformer (including abstracts) =====")
     compute_metrics(results_dense)

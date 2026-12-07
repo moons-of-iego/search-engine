@@ -35,7 +35,7 @@ def compute_auc(result: pd.DataFrame) -> float:
     return float(roc_auc_score(result["relevant"], result["score"]))
 
 
-def compute_metrics(results: dict):
+def compute_metrics(results: dict, to_plot: bool = False):
     precisions = []
     recalls = []
     f_scores = []
@@ -61,7 +61,8 @@ def compute_metrics(results: dict):
 
     print("Metrics:")
     print(pd.Series(metrics).to_string())
-    plot_macro_roc_curve(all_y_true, all_y_scores)
+    if to_plot:
+        plot_macro_roc_curve(all_y_true, all_y_scores)
 
     return metrics
 
@@ -129,5 +130,5 @@ def plot_macro_roc_curve(
     plt.legend(loc="lower right")
     plt.grid(alpha=0.4)
     plt.tight_layout()
-    plt.savefig(save_path, dpi=150)
+    # plt.savefig(save_path, dpi=150)
     plt.show()
