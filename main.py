@@ -117,3 +117,15 @@ if __name__ == "__main__":
     )
     print("===== Results Transformer (including abstracts) =====")
     compute_metrics(results_dense)
+
+
+from src.gnn import encode_gnn
+
+results_gnn = search_v2(
+    encode_fn=encode_gnn,
+    search_fn=search_engine_transformer,
+    nb_queries=None,
+    add_text=True,
+)
+print("===== Results GNN =====")
+compute_metrics(results_gnn)
