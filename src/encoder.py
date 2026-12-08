@@ -19,7 +19,7 @@ token_pattern = re.compile(r"(?u)\b\w\w+\b")
 
 
 def encode_matrix(
-    corpus: dict, add_text: bool = True
+    corpus: dict, add_text: bool = True, **kwargs
 ) -> tuple[spmatrix, CountVectorizer, list[str]]:
     """
     Encode corpus data on a Bag-of_words matrix. Each line represent a corpus document title and each column is a word.
@@ -60,7 +60,7 @@ def tokeniser(text: str) -> list[str]:
     return [stemmer.stem(token) for token in tokens if token not in ENGLISH_STOP_WORDS]
 
 
-def encode_matrix_tfidf(corpus: dict, add_text: bool = False) -> tuple:
+def encode_matrix_tfidf(corpus: dict, add_text: bool = False, **kwargs) -> tuple:
     """
     Encode corpus data on a TFxIDF matrix. Each line represent a corpus document title and each column is a word.
     Each cell is the TFxIDF score of the col word in the row document.
@@ -125,10 +125,15 @@ def encode_query(query: str, vectorizer: CountVectorizer | TfidfVectorizer) -> s
     return vectorizer.transform([query])
 
 
-def encode_dense_matrix(corpus: dict, add_text: bool = False):
-    """Encode corpus data on a sentence-transforme embedding using the model all-MiniLM-L6-v2.
+def encode_dense_matrix(
+    corpus: dict,
+    add_text: bool = False,
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+):
+    """Encode corpus data on a sentence-transforme embedding using an available model.
     Args:
         add_text (bool): Set to True to include the abstract on the data to encode. If False, only the titles are considered. Defaults to False.
+        model_name (str): The model to use. Defaults to `sentence-transformers/all-MiniLM-L6-v2`.
 
     Returns:
         np.ndarray: the embedding converting in numpy format.
@@ -136,9 +141,8 @@ def encode_dense_matrix(corpus: dict, add_text: bool = False):
         list[str]: the document's ids.
         list[str]: the document's data (only the title, or the title + the text)
     """
-    print("dense matrix encoder")
-    # model_name = "BAAI/bge-base-en-v1.5"
-    model_name = "sentence-transformers/all-MiniLM-L6-v2"
+    print("* Dense matrix encoding ...")
+    print(f"* Model chosen : {model_name}")
 
     doc_ids = list(corpus.keys())
     if add_text:
@@ -157,10 +161,10 @@ def encode_dense_matrix(corpus: dict, add_text: bool = False):
 
     if cache_path.exists():
         X_corpus = np.load(cache_path)
-        print("Cache file found and loaded.")
+        print("* Cache file found and loaded.")
         return X_corpus, model, doc_ids, doc_data
 
-    print("encoding dense matrix embedding ...")
+    print("* Encoding dense matrix embedding ...")
     X_corpus = model.encode(
         doc_data,
         batch_size=64,
@@ -169,7 +173,7 @@ def encode_dense_matrix(corpus: dict, add_text: bool = False):
         convert_to_numpy=True,
     )
 
-    print("embedding saved in cache.")
+    print("* Embedding saved in cache.")
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     np.save(cache_path, X_corpus)
 

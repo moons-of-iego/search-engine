@@ -1,6 +1,7 @@
 from src.loader import load_dataset
 from src.encoder import encode_matrix, encode_matrix_tfidf, encode_dense_matrix
 from src.engine import search_engine_sparse, search_engine_transformer
+from src.gnn import encode_gnn
 from src.metrics import compute_metrics
 import random
 
@@ -25,7 +26,11 @@ def search_v1(encode_fn, search_fn, query: str, add_text: bool = False):
 
 
 def search_v2(
-    encode_fn, search_fn, nb_queries: int | None = 5, add_text: bool = False
+    encode_fn,
+    search_fn,
+    nb_queries: int | None = 5,
+    add_text: bool = False,
+    **encoder_kwargs,
 ) -> dict:
     """Performs the search using the given encoder and search engine. Allows the search for some random queries with plotting of the result or the search for the whole requests set.
 
@@ -38,7 +43,9 @@ def search_v2(
         dict: the results of the search.
     """
     corpus, queries, qrels = load_dataset()
-    X_corpus, encoder, doc_ids, doc_titles = encode_fn(corpus, add_text)
+    X_corpus, encoder, doc_ids, doc_titles = encode_fn(
+        corpus, add_text, **encoder_kwargs
+    )
     id_to_idx = {doc_id: idx for idx, doc_id in enumerate(doc_ids)}
 
     if nb_queries is None:
@@ -118,22 +125,12 @@ if __name__ == "__main__":
     # print("===== Results Transformer (including abstracts) =====")
     # compute_metrics(results_dense)
 
-    results_sparse = search_v2(
-        encode_fn=encode_matrix_tfidf,
-        search_fn=search_engine_sparse,
-        nb_queries=None,
-        add_text=True,
-    )
-    print("==== Results TFxIDF (including abstracts) ====")
-    compute_metrics(results_sparse, True)
-
-    print("")
-
-    results_dense = search_v2(
-        encode_fn=encode_dense_matrix,
+    results_gnn = search_v2(
+        encode_fn=encode_gnn,
         search_fn=search_engine_transformer,
         nb_queries=None,
         add_text=True,
+        model_name="BAAI/bge-base-en-v1.5",
     )
-    print("===== Results Transformer (including abstracts) =====")
-    compute_metrics(results_dense, True)
+    print("===== Results GNN =====")
+    compute_metrics(results_gnn)
