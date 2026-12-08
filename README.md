@@ -18,9 +18,190 @@ L'objectif est de faire remonter préférentiellement les 5 citations pertinente
 
 ---
 
-## Fonctionnement du repo
+## Prérequis et installation
 
-La branche `maxence` contient le code développé par Maxence (logique) (actuellement jusqu'à la partie 3 du BE avant le test des variantes).  
-Pour pousser du code, poussez une branche locale et on se mettra ensuite d'accord ensemble sur ce qu'on met dans le main qui sera le rendu final.
+Ce projet utilise [**uv**](https://docs.astral.sh/uv/) comme gestionnaire d'environnement et de dépendances Python (Python `3.13` spécifié dans `.python-version`).
+
+### 2. Cloner le dépôt et installer les dépendances
+
+```bash
+git clone https://github.com/moons-of-iego/search-engine.git
+
+# Crée automatiquement l'environnement .venv et installe les dépendances verrouillées
+uv sync
+```
+
+### 3. Préparer les données
+
+Assurez-vous que les fichiers de données (`corpus.jsonl`, `queries.jsonl`, `valid.tsv`) sont extraits dans le dossier `dataset/` à la racine du projet :
+
+```bash
+unzip dataset.zip -d dataset
+```
 
 ---
+
+## Utilisation (branche main)
+
+Les scripts et modules peuvent être exécutés directement dans l'environnement géré par `uv` (sans activation manuelle du `.venv`) :
+
+```bash
+# Lancer le point d'entrée principal
+uv run -m main
+
+# Exécuter un module spécifique de src/
+uv run -m src.analyser
+uv run -m src.encoder
+uv run -m src.comparator
+uv run -m src.engine
+```
+
+> Au premier lancement, `src/loader.py` sérialise automatiquement les fichiers bruts en format binaire (`.pkl`) dans `.cache/` afin d'accélérer les exécutions suivantes.
+
+---
+
+## Détail du code développé
+
+### Chargement des données
+
+Le chargement est réalisé par la fonction `load_dataset` du module `src.loader`. Celui-ci créé un cache (format `pickle`) et appelle le cache s'il existe dans toutes les utilisations ultérieures de la fonction de chargement.
+
+### Analyse des données
+
+L'analyse est réalisée par le module `src.analyser`. L'analyse se limite strictement à la première de la partie "_2. Exploration des données et premier encodage_" des consignes du BE.
+
+### Encodage
+
+Tous les encodages développés sont dans le module `src.encoder`
+
+#### Encodages par matrice creuse
+
+- `encode_matrix` réalise le premier encodage décrit dans les consignes de BE: une matrice creuse Termes x Documents où chaque cellule est la fréquence d'apparition du mot brut dans le texte. Le corpus est limité aux titres des articles.
+
+  ![Mots les plus fréquents dans le corpus (premier encodage)](results/words_frequency_raw.png)
+
+  > On observe que le top est dominé par des mots-outils qui n'apportent pas d'information et ne sont pas discriminants entre documents. L'utilisation des mots bruts fait que "_network_" et "_networks_" sont tous deux présents, mais que le modèle n'est pas capable de saisir leur proximité.
+
+---
+
+- `encode_matrix_tfidf` réalise un approfondissement de ce premier encodage. Elle réalise plusieurs étapes de tokenization (via la fonction `tokenizer`): découpage du texte en tokens selon le même pattern que celui utilisé nativement par `scikit-learn`, filtrage des mots-outils et stemming par l'algorithme SnowBall. Elle encode une matrice creuse Termes x Documents où chaque cellule est le score TFxIDF d'une unité sémantique du corpus (on ne parle plus forcément de mots ici, puisque le stemming peut créer des mots qui n'existent pas dans le dictionnaire).
+
+  ![Mots les plus fréquents dans le corpus (encodage TFxIDF)](results/words_frequency_tfidf.png)
+
+  > On observe que les mots plus fréquents apportent beaucoup plus d'information que les mots-outils, et que le stemming a produit certaines expresssions qui ont un fort sens sémantique mais n'existent pas dans le dictionnaire, comme "_analysi_".
+
+#### Encodages par matrice dense
+
+- `encode_dense_matrix` réalise un encodage par Transformer en utilisant la librairie `sentence-transformers` et le modèle `all-MiniLM-L6-v2`. Ce type d'encodage permet d'établir des connexions entre les différents mots du corpus en exploitant le mécanisme de "self-attention". Ce n'est pas seulement le mot qui est considéré mais plutôt son sens sémantique: par conséquent, cette solution permet d'aller au-delà de la limite des synonymes.
+
+#### Encodages par GNN
+
+- `encodage_gnn` enrichit l'encodage dense du Transformer en exploitant le graphe des citations du corpus. Il utilise une architecture GraphSAGE qui agrège l'embedding initial de chaque article avec la moyenne des embeddings de ses voisins via une matrice d'adjacence normalisés (le voisinage étant défini par les citations). Ce graphe est entraîné de façon auto-supervisé sur les liens de citations en utilisant les titres des articles comme requêtes.
+
+### Détail sur le GNN
+
+Hormis l'encodage dans le module dédié, toutes les méthodes liées au GNN sont développées dans le module `src.gnn`.
+
+Ce module dispose de fonctions permettant la construction du graphe d'adjacences des citations entre articles du corpus (`build_edges`) et permettant le calcul de la moyenne des embeddings voisins pour chaque article (`mean_adjacency`).
+
+Le module dispose également de la classe `SAGE` construisant le réseau de neurones.  
+Enfin, la classe `GNNQueryEncoder` formate correctement les sorties de l'encodeur GNN pour que celles-ci puissent directement être intégrées au reste du pipeline sans devoir réaliser d'autres adaptations.
+
+### Moteur de recherche
+
+Tous les moteurs développés le sont dans le module `src.engine`.
+
+Ces moteurs ont un format d'entrée et de sorties standardisées pour pouvoir être interchangées dans des fonctions de plus haut niveau les appelant pour calculer leur performance.  
+Ils ont la même structure: ils réalisent l'encodage de la requête d'entrée dans le même espace que le corpus d'entrée, puis calculent le score de similarité entre la requête et tous les documents du corpus. Ils renvoient un tableau classant les id, titres et scores selon les scores décroissants.
+
+### Calcul de performance
+
+Les métriques de performance sont développés dans le module `src.metrics`.
+
+La performance est mesurée par 4 métriques: la précision, le rappel, la F-mesure et l'AUC. Une fonction permet aussi de tracer la courbe ROC moyenne sur toutes les requêtes, chacune calculés sur son mini-corpus.
+
+### Pipeline bout en bout
+
+Les pipelines bout en bout permettant d'obtenir en un appel les performances d'un moteur donné sont développés dans le module `src.main`.
+
+Deux fonctions de recherche sont proposées:
+
+- `search_v1` permet d'obtenir les résultats pour une requête donnée fournie en entrée de la fonction.
+- `search_v2` permet d'obtenir les métriques d'évaluation de la performance calculée sur l'intégralité du jeu de requêtes de validation, ou de visualiser le détail des résultats du moteur de recherche pour un petit échantillon de requêtes de validation.
+
+## Résultats
+
+### Approche par matrice creuse vs matrice dense (titres seuls)
+
+Dans cette section, seuls les titres des articles sont utilisés pour constuire l'embedding du corpus.
+
+| Métrique        | Approche Creuse (`TFxIDF`) | Approche Dense (`all-MiniLM-L6-v2`) | Gain relatif (`MiniLM` vs `TFxIDF`) |
+| :-------------- | :------------------------: | :---------------------------------: | :---------------------------------: |
+| **Precision@5** |          `0.5300`          |            **`0.8097`**             |         +52.8 % (`+0.2797`)         |
+| **Recall@5**    |          `0.5376`          |            **`0.8217`**             |         +52.8 % (`+0.2841`)         |
+| **F1@5**        |          `0.5332`          |            **`0.8147`**             |         +52.8 % (`+0.2815`)         |
+| **ROC AUC**     |          `0.7462`          |            **`0.9595`**             |         +28.6 % (`+0.2133`)         |
+
+|                                                  |                                                      |
+| :----------------------------------------------- | :--------------------------------------------------- |
+| ![Courbe ROC TFxIDF](results/ROC_AUC_sparse.png) | ![Courbe ROC Transformer](results/ROC_AUC_dense.png) |
+| Courbe ROC — moteur TFxIDF                       | Courbe ROC — moteur Transformer                      |
+
+On observe une nette amélioration des résultats avec le moteur basé sur matrice dense : la F-mesure progresse de **52,8 %** (`0.5332` à `0.8147`), et la courbe ROC s'approche beaucoup plus du cas idéal (`AUC = 0.9595` contre `0.7462`) en convergeant rapidement vers son plafond.
+
+### Approche par matrice creuse vs matrice dense (titres + résumés)
+
+Dans cette section, on concatène les résumés aux articles pour construire l'embedding du corpus.
+
+| Métrique        | Approche Creuse (`TFxIDF`) | Évolution `TFxIDF` (vs titres seuls) | Approche Dense (`all-MiniLM-L6-v2`) | Évolution `MiniLM` (vs titres seuls) |
+| :-------------- | :------------------------: | :----------------------------------: | :---------------------------------: | :----------------------------------: |
+| **Precision@5** |          `0.6323`          |         +19.3 % (`+0.1023`)          |            **`0.8043`**             |          -0.7 % (`-0.0054`)          |
+| **Recall@5**    |          `0.6419`          |         +19.4 % (`+0.1043`)          |            **`0.8166`**             |          -0.6 % (`-0.0051`)          |
+| **F1@5**        |          `0.6363`          |         +19.3 % (`+0.1031`)          |            **`0.8093`**             |          -0.7 % (`-0.0054`)          |
+| **ROC AUC**     |          `0.8210`          |         +10.0 % (`+0.0748`)          |            **`0.9556`**             |          -0.4 % (`-0.0039`)          |
+
+|                                                            |                                                                |
+| :--------------------------------------------------------- | :------------------------------------------------------------- |
+| ![Courbe ROC TFxIDF](results/ROC_AUC_sparse_abstracts.png) | ![Courbe ROC Transformer](results/ROC_AUC_dense_abstracts.png) |
+| Courbe ROC — moteur TFxIDF                                 | Courbe ROC — moteur Transformer                                |
+
+L'ajout des résumés fournit des résultats contrastés l'approche utilisée. Pour l'approche creuse par TFxIDF, les résultats sont nettement meilleurs: toutes les métriques sont améliorées de 20%. Cela s'explique par le fait que l'embedding dispose de plus de mots permettant de discriminer un article plutôt qu'un autre, puisqu'ajouter des mots ajoute directement des dimensions dans l'embedding.
+Cependant pour l'approche dense par Transformer l'ajout des résumés diminuent les métriques de 0,7% En effet, le modèle all-MiniLM-L6-v2 condense tout le texte dans 384 dimensions et ne regarde que les 256 mots, donc l'ajout de plus de mots n'ajoutera pas plus de dimensions en sortie. ([documentation ici](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)) À l'inverse, l'ajout de plus de mots va diluer le contenu sémantique du titre, ce qui peut expliquer la diminution des performances.
+
+---
+
+### Approche par matrice dense avec un nouveau modèle
+
+Le modèle all-MiniLM-L6-v2 réduisant les performances du moteur de recherche, un autre modèle plus adapté est testé. Celui-ci est le modèle **`BAAI/bge-base-en-v1.5`**.
+Ce modèle a été choisi pour les raisons suivantes: ([documentation ici](https://huggingface.co/BAAI/bge-base-en-v1.5))
+
+- **Fenêtre de contexte doublée (`512` tokens contre `256`)** : Là où le modèle précédent ne regardait que les 256 mots, celui-ci en regarde le double.
+- **Capacité de représentation accrue (`768` dimensions contre `384`)**: Le modèle utilise plus de dimensions, donc il "retient" plus d'informations que le modèle précédent.
+
+Avec ces spécifications, il est attendu que l'ajout des résumés soit exploité à son plein potentiel et que les métriques soient améliorées par rapport au modèle précédent.
+
+| Modèle                      | Périmètre encodé | Precision@5  |   Recall@5   |     F1@5     |   ROC AUC    |
+| :-------------------------- | :--------------- | :----------: | :----------: | :----------: | :----------: |
+| **`all-MiniLM-L6-v2`**      | Titres seuls     |   `0.8097`   |   `0.8217`   |   `0.8147`   |   `0.9595`   |
+| **`all-MiniLM-L6-v2`**      | Titres + Résumés |   `0.8043`   |   `0.8166`   |   `0.8093`   |   `0.9556`   |
+| **`BAAI/bge-base-en-v1.5`** | Titres seuls     |   `0.8171`   |   `0.8296`   |   `0.8223`   | **`0.9634`** |
+| **`BAAI/bge-base-en-v1.5`** | Titres + Résumés | **`0.8211`** | **`0.8332`** | **`0.8261`** |   `0.9604`   |
+
+On constate bien une amélioration des métriques grâce au modèle `BAAI/bge-base-en-v1.5`. La précision, le rappel et le F1-Score sont légèrement améliorés. L'AUC est globalement identique. Elle apparaît légèrement diminuée, mais ce n'est pas significatif puisque c'est noyé dans la certitude de l'AUC (qui est calculée comme une moyenne de l'AUC sur chacune des requêtes, qui varie entre les requêtes les plus faciles où le modèle trouve les 5 positifs et les requêtes plus difficiles pour lesquelles ce n'est pas le cas).
+
+### Approche par GNN
+
+Afin de tester une une autre méthode combinant la représentation dense et l'information de structure du corpus, plus précisément les citations entre articles, un moteur basé sur un GNN a été développé.
+Les résultats suivants présentent les résultats du GNN utilisant comme base la représentation dense par Transformer avec le modèle `BAAI/bge-base-en-v1.5`.
+
+| Métrique        | GNN (titres seuls) | Évolution GNN (vs `BGE` titres seuls) | GNN (titres + résumés) | Évolution GNN (vs `BGE` titres + résumés) |
+| :-------------- | :----------------: | :-----------------------------------: | :--------------------: | :---------------------------------------: |
+| **Precision@5** |      `0.8054`      |          -1.4 % (`-0.0117`)           |        `0.8111`        |            -1.2 % (`-0.0100`)             |
+| **Recall@5**    |      `0.8174`      |          -1.5 % (`-0.0122`)           |        `0.8235`        |            -1.2 % (`-0.0097`)             |
+| **F1@5**        |      `0.8104`      |          -1.4 % (`-0.0119`)           |        `0.8162`        |            -1.2 % (`-0.0099`)             |
+| **ROC AUC**     |    **`0.9639`**    |          +0.1 % (`+0.0005`)           |        `0.9636`        |            +0.3 % (`+0.0032`)             |
+
+Le GNN n'améliore pas les métriques obtenues avec la solution par représentation dense. Seule la ROC AUC est très légèrement améliorée, ce qui n'est pas forcément signifiant à cause de la variance sur cette métrique. On peut cependant se demander pourquoi cette évolution différente entre les métriques:
+
+La précision et le rappel (et donc le F1-Score) se concentrent sur le top 5 des articles remontés par le moteur: plus le top 5 contient de vrais positifs, plus ces métriques s'améliorent. Dans le cas présent, cela veut dire qu'en moyenne sur les 700 requêtes, le GNN a plus de faux positifs et manque des vrais positifs dans son top 5.  
+La courbe ROC se base sur l'intégralité du "mini-corpus" sur lequel le modèel fait sa décision (en moyenne 30 articles). Si elle est améliorée, cela signifie que les faux positifs sont classés plus hauts par le GNN que par le Transformer. Concrètement, si le Transformer "rate" un vrai positif, il pourra le classer très bas (par exemple en 20e position). Quand le GNN se trompe, il classe en général mieux (par exemple 7e).
