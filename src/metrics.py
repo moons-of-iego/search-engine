@@ -59,7 +59,7 @@ def compute_metrics(results: dict, to_plot: bool = False):
         "AUC": float(np.nanmean(auc_scores)),
     }
 
-    print("Metrics:")
+    print("* Metrics:")
     print(pd.Series(metrics).to_string())
     if to_plot:
         plot_macro_roc_curve(all_y_true, all_y_scores)

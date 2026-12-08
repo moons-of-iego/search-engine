@@ -87,7 +87,7 @@ def load_dataset():
     corpus = _load_corpus()
     queries = _load_queries()
     qrels_valid = _load_qrels()
-    print("Loaded dataset in cache.")
+    print("* Loaded dataset in cache.")
 
     return corpus, queries, qrels_valid
 

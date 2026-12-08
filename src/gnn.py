@@ -1,4 +1,5 @@
 ﻿"""GraphSAGE entraîné sur les citations du corpus (sans utiliser les qrels)."""
+
 import numpy as np
 import torch
 from src.encoder import encode_dense_matrix
@@ -51,7 +52,9 @@ class GNNQueryEncoder:
     def similarity(self, a, b):
         return self.text_model.similarity(a, b)
 
-    def encode(self, sentences, convert_to_numpy=True, convert_to_tensor=False, **kwargs):
+    def encode(
+        self, sentences, convert_to_numpy=True, convert_to_tensor=False, **kwargs
+    ):
         single = isinstance(sentences, str)
         x = self.text_model.encode(
             [sentences] if single else sentences,
@@ -65,18 +68,26 @@ class GNNQueryEncoder:
         return z if convert_to_tensor else z.numpy()
 
 
-def encode_gnn(corpus: dict, add_text: bool = True, steps: int = 200,
-               batch_size: int = 1024, seed: int = 42):
+def encode_gnn(
+    corpus: dict,
+    add_text: bool = True,
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+    steps: int = 200,
+    batch_size: int = 1024,
+    seed: int = 42,
+):
     """Même signature de sortie que encode_dense_matrix."""
     torch.manual_seed(seed)
-    X_docs, text_model, doc_ids, doc_data = encode_dense_matrix(corpus, add_text)
-    X_titles = encode_dense_matrix(corpus, False)[0] 
+    X_docs, text_model, doc_ids, doc_data = encode_dense_matrix(
+        corpus, add_text, model_name
+    )
+    X_titles = encode_dense_matrix(corpus, False, model_name)[0]
     x = torch.from_numpy(X_docs).float()
     titles = torch.from_numpy(X_titles).float()
 
     edges = build_edges(corpus, doc_ids)
     n, m = len(doc_ids), edges.shape[1]
-    print(f"Graphe : {n} noeuds, {m} arêtes")
+    print(f"* Graphe : {n} noeuds, {m} arêtes")
     if m < 2:
         raise ValueError("Pas assez d'arêtes entre documents du corpus.")
 
@@ -102,7 +113,7 @@ def encode_gnn(corpus: dict, add_text: bool = True, steps: int = 200,
         loss.backward()
         optimizer.step()
         if step % 20 == 0:
-            print(f"étape {step:3d}  loss {loss.item():.3f}")
+            print(f"* étape {step:3d}  loss {loss.item():.3f}")
 
     gnn.eval()
     with torch.no_grad():
