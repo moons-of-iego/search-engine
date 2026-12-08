@@ -80,23 +80,43 @@ def search_v2(
 
 
 if __name__ == "__main__":
-    results_sparse = search_v2(
-        encode_fn=encode_matrix_tfidf, search_fn=search_engine_sparse, nb_queries=None
-    )
-    print("==== Results TFxIDF (only titles) ====")
-    compute_metrics(results_sparse)
+    # results_sparse = search_v2(
+    #     encode_fn=encode_matrix_tfidf, search_fn=search_engine_sparse, nb_queries=None
+    # )
+    # print("==== Results TFxIDF (only titles) ====")
+    # compute_metrics(results_sparse)
 
-    print("")
+    # print("")
 
-    results_dense = search_v2(
-        encode_fn=encode_dense_matrix,
-        search_fn=search_engine_transformer,
-        nb_queries=None,
-    )
-    print("===== Results Transformer (only titles) =====")
-    compute_metrics(results_dense)
+    # results_dense = search_v2(
+    #     encode_fn=encode_dense_matrix,
+    #     search_fn=search_engine_transformer,
+    #     nb_queries=None,
+    # )
+    # print("===== Results Transformer (only titles) =====")
+    # compute_metrics(results_dense)
 
-    print("")
+    # print("")
+
+    # results_sparse = search_v2(
+    #     encode_fn=encode_matrix_tfidf,
+    #     search_fn=search_engine_sparse,
+    #     nb_queries=None,
+    #     add_text=True,
+    # )
+    # print("==== Results TFxIDF (including abstracts) ====")
+    # compute_metrics(results_sparse)
+
+    # print("")
+
+    # results_dense = search_v2(
+    #     encode_fn=encode_dense_matrix,
+    #     search_fn=search_engine_transformer,
+    #     nb_queries=None,
+    #     add_text=True,
+    # )
+    # print("===== Results Transformer (including abstracts) =====")
+    # compute_metrics(results_dense)
 
     results_sparse = search_v2(
         encode_fn=encode_matrix_tfidf,
@@ -105,7 +125,7 @@ if __name__ == "__main__":
         add_text=True,
     )
     print("==== Results TFxIDF (including abstracts) ====")
-    compute_metrics(results_sparse)
+    compute_metrics(results_sparse, True)
 
     print("")
 
@@ -116,4 +136,4 @@ if __name__ == "__main__":
         add_text=True,
     )
     print("===== Results Transformer (including abstracts) =====")
-    compute_metrics(results_dense)
+    compute_metrics(results_dense, True)

@@ -137,7 +137,8 @@ def encode_dense_matrix(corpus: dict, add_text: bool = False):
         list[str]: the document's data (only the title, or the title + the text)
     """
     print("dense matrix encoder")
-    model_name = "BAAI/bge-base-en-v1.5"
+    # model_name = "BAAI/bge-base-en-v1.5"
+    model_name = "sentence-transformers/all-MiniLM-L6-v2"
 
     doc_ids = list(corpus.keys())
     if add_text:

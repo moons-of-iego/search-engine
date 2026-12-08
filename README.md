@@ -118,18 +118,60 @@ Deux fonctions de recherche sont proposées:
 
 ## Résultats
 
-### Approche par matrice creuse vs matrice dense
+### Approche par matrice creuse vs matrice dense (titres seuls)
 
-| Métrique        | Approche Creuse (`TFxIDF`) | Approche Dense (`all-MiniLM-L6-v2`) |    Gain relatif     |
-| :-------------- | :------------------------: | :---------------------------------: | :-----------------: |
-| **Precision@5** |          `0.5300`          |            **`0.8097`**             | +52.8 % (`+0.2797`) |
-| **Recall@5**    |          `0.5376`          |            **`0.8217`**             | +52.8 % (`+0.2841`) |
-| **F1@5**        |          `0.5332`          |            **`0.8147`**             | +52.8 % (`+0.2815`) |
-| **ROC AUC**     |          `0.7462`          |            **`0.9595`**             | +28.6 % (`+0.2133`) |
+Dans cette section, seuls les titres des articles sont utilisés pour constuire l'embedding du corpus.
+
+| Métrique        | Approche Creuse (`TFxIDF`) | Approche Dense (`all-MiniLM-L6-v2`) | Gain relatif (`MiniLM` vs `TFxIDF`) |
+| :-------------- | :------------------------: | :---------------------------------: | :---------------------------------: |
+| **Precision@5** |          `0.5300`          |            **`0.8097`**             |         +52.8 % (`+0.2797`)         |
+| **Recall@5**    |          `0.5376`          |            **`0.8217`**             |         +52.8 % (`+0.2841`)         |
+| **F1@5**        |          `0.5332`          |            **`0.8147`**             |         +52.8 % (`+0.2815`)         |
+| **ROC AUC**     |          `0.7462`          |            **`0.9595`**             |         +28.6 % (`+0.2133`)         |
 
 |                                                  |                                                      |
 | :----------------------------------------------- | :--------------------------------------------------- |
 | ![Courbe ROC TFxIDF](results/ROC_AUC_sparse.png) | ![Courbe ROC Transformer](results/ROC_AUC_dense.png) |
 | Courbe ROC — moteur TFxIDF                       | Courbe ROC — moteur Transformer                      |
 
-On observe une nette amélioration des résultats des résultats avec le moteur basé sur matrice dense. La F-mesure est 50% meilleure, et la courbe ROC s'approche beaucoup plus du cas idéal et converge rapidement vers son plafond.
+On observe une nette amélioration des résultats avec le moteur basé sur matrice dense : la F-mesure progresse de **52,8 %** (`0.5332` à `0.8147`), et la courbe ROC s'approche beaucoup plus du cas idéal (`AUC = 0.9595` contre `0.7462`) en convergeant rapidement vers son plafond.
+
+### Approche par matrice creuse vs matrice dense (titres + résumés)
+
+Dans cette section, on concatène les résumés aux articles pour construire l'embedding du corpus.
+
+| Métrique        | Approche Creuse (`TFxIDF`) | Évolution `TFxIDF` (vs titres seuls) | Approche Dense (`all-MiniLM-L6-v2`) | Évolution `MiniLM` (vs titres seuls) |
+| :-------------- | :------------------------: | :----------------------------------: | :---------------------------------: | :----------------------------------: |
+| **Precision@5** |          `0.6323`          |         +19.3 % (`+0.1023`)          |            **`0.8043`**             |          -0.7 % (`-0.0054`)          |
+| **Recall@5**    |          `0.6419`          |         +19.4 % (`+0.1043`)          |            **`0.8166`**             |          -0.6 % (`-0.0051`)          |
+| **F1@5**        |          `0.6363`          |         +19.3 % (`+0.1031`)          |            **`0.8093`**             |          -0.7 % (`-0.0054`)          |
+| **ROC AUC**     |          `0.8210`          |         +10.0 % (`+0.0748`)          |            **`0.9556`**             |          -0.4 % (`-0.0039`)          |
+
+|                                                            |                                                                |
+| :--------------------------------------------------------- | :------------------------------------------------------------- |
+| ![Courbe ROC TFxIDF](results/ROC_AUC_sparse_abstracts.png) | ![Courbe ROC Transformer](results/ROC_AUC_dense_abstracts.png) |
+| Courbe ROC — moteur TFxIDF                                 | Courbe ROC — moteur Transformer                                |
+
+L'ajout des résumés fournit des résultats contrastés l'approche utilisée. Pour l'approche creuse par TFxIDF, les résultats sont nettement meilleurs: toutes les métriques sont améliorées de 20%. Cela s'explique par le fait que l'embedding dispose de plus de mots permettant de discriminer un article plutôt qu'un autre, puisqu'ajouter des mots ajoute directement des dimensions dans l'embedding.
+Cependant pour l'approche dense par Transformer l'ajout des résumés diminuent les métriques de 0,7% En effet, le modèle all-MiniLM-L6-v2 condense tout le texte dans 384 dimensions et ne regarde que les 256 mots, donc l'ajout de plus de mots n'ajoutera pas plus de dimensions en sortie. ([documentation ici](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)) À l'inverse, l'ajout de plus de mots va diluer le contenu sémantique du titre, ce qui peut expliquer la diminution des performances.
+
+---
+
+### Approche par matrice dense avec un nouveau modèle
+
+Le modèle all-MiniLM-L6-v2 réduisant les performances du moteur de recherche, un autre modèle plus adapté est testé. Celui-ci est le modèle **`BAAI/bge-base-en-v1.5`**.
+Ce modèle a été choisi pour les raisons suivantes: ([documentation ici](https://huggingface.co/BAAI/bge-base-en-v1.5))
+
+- **Fenêtre de contexte doublée (`512` tokens contre `256`)** : Là où le modèle précédent ne regardait que les 256 mots, celui-ci en regarde le double.
+- **Capacité de représentation accrue (`768` dimensions contre `384`)**: Le modèle utilise plus de dimensions, donc il "retient" plus d'informations que le modèle précédent.
+
+Avec ces spécifications, il est attendu que l'ajout des résumés soit exploité à son plein potentiel et que les métriques soient améliorées par rapport au modèle précédent.
+
+| Modèle                      | Périmètre encodé | Precision@5  |   Recall@5   |     F1@5     |   ROC AUC    |
+| :-------------------------- | :--------------- | :----------: | :----------: | :----------: | :----------: |
+| **`all-MiniLM-L6-v2`**      | Titres seuls     |   `0.8097`   |   `0.8217`   |   `0.8147`   |   `0.9595`   |
+| **`all-MiniLM-L6-v2`**      | Titres + Résumés |   `0.8043`   |   `0.8166`   |   `0.8093`   |   `0.9556`   |
+| **`BAAI/bge-base-en-v1.5`** | Titres seuls     |   `0.8171`   |   `0.8296`   |   `0.8223`   | **`0.9634`** |
+| **`BAAI/bge-base-en-v1.5`** | Titres + Résumés | **`0.8211`** | **`0.8332`** | **`0.8261`** |   `0.9604`   |
+
+On constate bien une amélioration des métriques grâce au modèle `BAAI/bge-base-en-v1.5`. La précision, le rappel et le F1-Score sont légèrement améliorés. L'AUC est globalement identique. Elle apparaît légèrement diminuée, mais ce n'est pas significatif puisque c'est noyé dans la certitude de l'AUC (qui est calculée comme une moyenne de l'AUC sur chacune des requêtes, qui varie entre les requêtes les plus faciles où le modèle trouve les 5 positifs et les requêtes plus difficiles pour lesquelles ce n'est pas le cas).
