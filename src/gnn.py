@@ -1,8 +1,6 @@
 ﻿"""GraphSAGE entraîné sur les citations du corpus (sans utiliser les qrels)."""
 
-import numpy as np
 import torch
-from src.encoder import encode_dense_matrix
 import torch.nn.functional as F
 from torch import nn
 
@@ -59,63 +57,10 @@ class GNNQueryEncoder:
         x = self.text_model.encode(
             [sentences] if single else sentences,
             normalize_embeddings=True,
-            convert_to_numpy=True,
+            convert_to_numpy=convert_to_numpy,
         )
         with torch.no_grad():
             z = self.gnn(torch.from_numpy(x).float())
         if single:
             z = z[0]
         return z if convert_to_tensor else z.numpy()
-
-
-def encode_gnn(
-    corpus: dict,
-    add_text: bool = True,
-    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
-    steps: int = 200,
-    batch_size: int = 1024,
-    seed: int = 42,
-):
-    """Même signature de sortie que encode_dense_matrix."""
-    torch.manual_seed(seed)
-    X_docs, text_model, doc_ids, doc_data = encode_dense_matrix(
-        corpus, add_text, model_name
-    )
-    X_titles = encode_dense_matrix(corpus, False, model_name)[0]
-    x = torch.from_numpy(X_docs).float()
-    titles = torch.from_numpy(X_titles).float()
-
-    edges = build_edges(corpus, doc_ids)
-    n, m = len(doc_ids), edges.shape[1]
-    print(f"* Graphe : {n} noeuds, {m} arêtes")
-    if m < 2:
-        raise ValueError("Pas assez d'arêtes entre documents du corpus.")
-
-    gnn = SAGE(x.shape[1])
-    optimizer = torch.optim.Adam(gnn.parameters(), lr=1e-4, weight_decay=1e-4)
-
-    for step in range(steps):
-        perm = torch.randperm(m)
-        n_sup = max(1, int(0.3 * m))
-        sup = edges[:, perm[:n_sup][:batch_size]]
-        adj = mean_adjacency(edges[:, perm[n_sup:]], n)
-
-        flip = torch.rand(sup.shape[1]) < 0.5
-        src = torch.where(flip, sup[1], sup[0])
-        dst = torch.where(flip, sup[0], sup[1])
-
-        query_z = gnn(titles[src])
-        doc_z = gnn(x, adj)[dst]
-        logits = query_z @ doc_z.T / 0.05
-        loss = F.cross_entropy(logits, torch.arange(len(src)))
-
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-        if step % 20 == 0:
-            print(f"* étape {step:3d}  loss {loss.item():.3f}")
-
-    gnn.eval()
-    with torch.no_grad():
-        Z = gnn(x, mean_adjacency(edges, n)).numpy()
-    return Z, GNNQueryEncoder(text_model, gnn), doc_ids, doc_data

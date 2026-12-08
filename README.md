@@ -41,13 +41,13 @@ unzip dataset.zip -d dataset
 
 ---
 
-## Utilisation (branche maxence)
+## Utilisation (branche main)
 
 Les scripts et modules peuvent être exécutés directement dans l'environnement géré par `uv` (sans activation manuelle du `.venv`) :
 
 ```bash
 # Lancer le point d'entrée principal
-uv run main.py
+uv run -m main
 
 # Exécuter un module spécifique de src/
 uv run -m src.analyser
@@ -72,7 +72,7 @@ L'analyse est réalisée par le module `src.analyser`. L'analyse se limite stric
 
 ### Encodage
 
-Tous les encodages développés sont dans le module `src.encoder`.
+Tous les encodages développés sont dans le module `src.encoder`
 
 #### Encodages par matrice creuse
 
@@ -94,6 +94,19 @@ Tous les encodages développés sont dans le module `src.encoder`.
 
 - `encode_dense_matrix` réalise un encodage par Transformer en utilisant la librairie `sentence-transformers` et le modèle `all-MiniLM-L6-v2`. Ce type d'encodage permet d'établir des connexions entre les différents mots du corpus en exploitant le mécanisme de "self-attention". Ce n'est pas seulement le mot qui est considéré mais plutôt son sens sémantique: par conséquent, cette solution permet d'aller au-delà de la limite des synonymes.
 
+#### Encodages par GNN
+
+- `encodage_gnn` enrichit l'encodage dense du Transformer en exploitant le graphe des citations du corpus. Il utilise une architecture GraphSAGE qui agrège l'embedding initial de chaque article avec la moyenne des embeddings de ses voisins via une matrice d'adjacence normalisés (le voisinage étant défini par les citations). Ce graphe est entraîné de façon auto-supervisé sur les liens de citations en utilisant les titres des articles comme requêtes.
+
+### Détail sur le GNN
+
+Hormis l'encodage dans le module dédié, toutes les méthodes liées au GNN sont développées dans le module `src.gnn`.
+
+Ce module dispose de fonctions permettant la construction du graphe d'adjacences des citations entre articles du corpus (`build_edges`) et permettant le calcul de la moyenne des embeddings voisins pour chaque article (`mean_adjacency`).
+
+Le module dispose également de la classe `SAGE` construisant le réseau de neurones.  
+Enfin, la classe `GNNQueryEncoder` formate correctement les sorties de l'encodeur GNN pour que celles-ci puissent directement être intégrées au reste du pipeline sans devoir réaliser d'autres adaptations.
+
 ### Moteur de recherche
 
 Tous les moteurs développés le sont dans le module `src.engine`.
@@ -114,7 +127,7 @@ Les pipelines bout en bout permettant d'obtenir en un appel les performances d'u
 Deux fonctions de recherche sont proposées:
 
 - `search_v1` permet d'obtenir les résultats pour une requête donnée fournie en entrée de la fonction.
-- `search_v2` permet d'obtenir les métriques d'évaluation de la performance calculée sur l'intégralité du jeu de requêtes de validation.
+- `search_v2` permet d'obtenir les métriques d'évaluation de la performance calculée sur l'intégralité du jeu de requêtes de validation, ou de visualiser le détail des résultats du moteur de recherche pour un petit échantillon de requêtes de validation.
 
 ## Résultats
 
@@ -175,3 +188,20 @@ Avec ces spécifications, il est attendu que l'ajout des résumés soit exploit�
 | **`BAAI/bge-base-en-v1.5`** | Titres + Résumés | **`0.8211`** | **`0.8332`** | **`0.8261`** |   `0.9604`   |
 
 On constate bien une amélioration des métriques grâce au modèle `BAAI/bge-base-en-v1.5`. La précision, le rappel et le F1-Score sont légèrement améliorés. L'AUC est globalement identique. Elle apparaît légèrement diminuée, mais ce n'est pas significatif puisque c'est noyé dans la certitude de l'AUC (qui est calculée comme une moyenne de l'AUC sur chacune des requêtes, qui varie entre les requêtes les plus faciles où le modèle trouve les 5 positifs et les requêtes plus difficiles pour lesquelles ce n'est pas le cas).
+
+### Approche par GNN
+
+Afin de tester une une autre méthode combinant la représentation dense et l'information de structure du corpus, plus précisément les citations entre articles, un moteur basé sur un GNN a été développé.
+Les résultats suivants présentent les résultats du GNN utilisant comme base la représentation dense par Transformer avec le modèle `BAAI/bge-base-en-v1.5`.
+
+| Métrique        | GNN (titres seuls) | Évolution GNN (vs `BGE` titres seuls) | GNN (titres + résumés) | Évolution GNN (vs `BGE` titres + résumés) |
+| :-------------- | :----------------: | :-----------------------------------: | :--------------------: | :---------------------------------------: |
+| **Precision@5** |      `0.8054`      |          -1.4 % (`-0.0117`)           |        `0.8111`        |            -1.2 % (`-0.0100`)             |
+| **Recall@5**    |      `0.8174`      |          -1.5 % (`-0.0122`)           |        `0.8235`        |            -1.2 % (`-0.0097`)             |
+| **F1@5**        |      `0.8104`      |          -1.4 % (`-0.0119`)           |        `0.8162`        |            -1.2 % (`-0.0099`)             |
+| **ROC AUC**     |    **`0.9639`**    |          +0.1 % (`+0.0005`)           |        `0.9636`        |            +0.3 % (`+0.0032`)             |
+
+Le GNN n'améliore pas les métriques obtenues avec la solution par représentation dense. Seule la ROC AUC est très légèrement améliorée, ce qui n'est pas forcément signifiant à cause de la variance sur cette métrique. On peut cependant se demander pourquoi cette évolution différente entre les métriques:
+
+La précision et le rappel (et donc le F1-Score) se concentrent sur le top 5 des articles remontés par le moteur: plus le top 5 contient de vrais positifs, plus ces métriques s'améliorent. Dans le cas présent, cela veut dire qu'en moyenne sur les 700 requêtes, le GNN a plus de faux positifs et manque des vrais positifs dans son top 5.  
+La courbe ROC se base sur l'intégralité du "mini-corpus" sur lequel le modèel fait sa décision (en moyenne 30 articles). Si elle est améliorée, cela signifie que les faux positifs sont classés plus hauts par le GNN que par le Transformer. Concrètement, si le Transformer "rate" un vrai positif, il pourra le classer très bas (par exemple en 20e position). Quand le GNN se trompe, il classe en général mieux (par exemple 7e).

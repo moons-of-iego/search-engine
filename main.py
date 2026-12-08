@@ -1,7 +1,11 @@
 from src.loader import load_dataset
-from src.encoder import encode_matrix, encode_matrix_tfidf, encode_dense_matrix
+from src.encoder import (
+    encode_matrix,
+    encode_matrix_tfidf,
+    encode_dense_matrix,
+    encode_gnn,
+)
 from src.engine import search_engine_sparse, search_engine_transformer
-from src.gnn import encode_gnn
 from src.metrics import compute_metrics
 import random
 
@@ -32,15 +36,30 @@ def search_v2(
     add_text: bool = False,
     **encoder_kwargs,
 ) -> dict:
-    """Performs the search using the given encoder and search engine. Allows the search for some random queries with plotting of the result or the search for the whole requests set.
+    """Evaluates a search engine on candidate subsets defined in qrels.
+
+    Encodes the corpus using `encode_fn`, then ranks the candidate documents
+    associated with each query using `search_fn`. If `nb_queries` is an integer,
+    samples that many queries at random and prints their ranked results; if
+    `None`, evaluates the entire query set silently.
 
     Args:
-        encode_fn: the corpus encoder function.
-        search_fn: the search engine function.
-        nb_queries (int | None, optional): The number of queries to consider. If it is an integer k, it will search for k random queries among the dataset and print the results on the terminal. If it is None, it will search for the whole queries dataset. Defaults to 5.
+        encode_fn (Callable): Corpus encoding function returning
+            `(X_corpus, encoder, doc_ids, doc_titles)`.
+        search_fn (Callable): Search function scoring candidate documents for a
+            query and returning a DataFrame with `"id"`, `"score"`, and
+            `"title"` columns.
+        nb_queries (int | None, optional): Number of random queries to sample
+            and display in the terminal. Evaluates all queries without printing
+            if `None`. Defaults to 5.
+        add_text (bool, optional): Whether to include document abstracts/texts in
+            addition to titles during encoding. Defaults to False.
+        **encoder_kwargs: Additional keyword arguments forwarded directly to
+            `encode_fn` (e.g., `model_name`).
 
     Returns:
-        dict: the results of the search.
+        dict[str, pd.DataFrame]: Mapping from query ID to a ranked DataFrame of
+        candidate documents, enriched with a `"relevant"` ground-truth column.
     """
     corpus, queries, qrels = load_dataset()
     X_corpus, encoder, doc_ids, doc_titles = encode_fn(
@@ -129,8 +148,18 @@ if __name__ == "__main__":
         encode_fn=encode_gnn,
         search_fn=search_engine_transformer,
         nb_queries=None,
+        add_text=False,
+        model_name="BAAI/bge-base-en-v1.5",
+    )
+    print("===== Results GNN (only titles) =====")
+    compute_metrics(results_gnn)
+
+    results_gnn_2 = search_v2(
+        encode_fn=encode_gnn,
+        search_fn=search_engine_transformer,
+        nb_queries=None,
         add_text=True,
         model_name="BAAI/bge-base-en-v1.5",
     )
-    print("===== Results GNN =====")
-    compute_metrics(results_gnn)
+    print("===== Results GNN (including abstracts) =====")
+    compute_metrics(results_gnn_2)
