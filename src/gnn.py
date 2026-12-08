@@ -1,10 +1,9 @@
-"""GraphSAGE entraîné sur les citations du corpus (sans utiliser les qrels)."""
+﻿"""GraphSAGE entraîné sur les citations du corpus (sans utiliser les qrels)."""
 import numpy as np
 import torch
+from src.encoder import encode_dense_matrix
 import torch.nn.functional as F
 from torch import nn
-
-from src.encoder import encode_dense_matrix
 
 
 def build_edges(corpus: dict, doc_ids: list[str]) -> torch.Tensor:
@@ -33,13 +32,12 @@ class SAGE(nn.Module):
         self.self1 = nn.Linear(dim, hidden)
         self.neigh1 = nn.Linear(dim, hidden, bias=False)
         self.out = nn.Linear(hidden, dim)
-        # Au départ, le modèle est identique à BGE ; il n'apprend qu'une correction.
         nn.init.zeros_(self.out.weight)
         nn.init.zeros_(self.out.bias)
 
     def forward(self, x, adj=None):
         h = self.self1(x)
-        if adj is not None:  # une requête n'a pas de voisins
+        if adj is not None:
             h = h + self.neigh1(torch.sparse.mm(adj, x))
         return F.normalize(x + self.out(F.relu(h)), dim=1)
 
@@ -49,6 +47,9 @@ class GNNQueryEncoder:
 
     def __init__(self, text_model, gnn):
         self.text_model, self.gnn = text_model, gnn
+
+    def similarity(self, a, b):
+        return self.text_model.similarity(a, b)
 
     def encode(self, sentences, convert_to_numpy=True, convert_to_tensor=False, **kwargs):
         single = isinstance(sentences, str)
@@ -69,7 +70,7 @@ def encode_gnn(corpus: dict, add_text: bool = True, steps: int = 200,
     """Même signature de sortie que encode_dense_matrix."""
     torch.manual_seed(seed)
     X_docs, text_model, doc_ids, doc_data = encode_dense_matrix(corpus, add_text)
-    X_titles = encode_dense_matrix(corpus, False)[0]  # imitent les requêtes
+    X_titles = encode_dense_matrix(corpus, False)[0] 
     x = torch.from_numpy(X_docs).float()
     titles = torch.from_numpy(X_titles).float()
 
@@ -85,7 +86,6 @@ def encode_gnn(corpus: dict, add_text: bool = True, steps: int = 200,
     for step in range(steps):
         perm = torch.randperm(m)
         n_sup = max(1, int(0.3 * m))
-        # Les arêtes à prédire sont retirées du graphe de message passing.
         sup = edges[:, perm[:n_sup][:batch_size]]
         adj = mean_adjacency(edges[:, perm[n_sup:]], n)
 
