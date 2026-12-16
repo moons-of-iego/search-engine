@@ -15,7 +15,9 @@ query = (
 query2 = "Gaussian Process Regression Networks"
 
 
-def search_v1(encode_fn, search_fn, query: str, add_text: bool = False):
+def search_v1(
+    encode_fn, search_fn, query: str, add_text: bool = False, **encoder_kwargs
+):
     """Performs the search for a particular query.
 
     Args:
@@ -24,8 +26,9 @@ def search_v1(encode_fn, search_fn, query: str, add_text: bool = False):
         query (str): the query to search.
     """
     corpus, _, _ = load_dataset()
-    X_corpus, encoder, doc_ids, _ = encode_fn(corpus, add_text)
+    X_corpus, encoder, doc_ids, _ = encode_fn(corpus, add_text, **encoder_kwargs)
     result = search_fn(corpus, X_corpus, encoder, doc_ids, query=query)
+    print(f"query: {query}")
     print(result.to_string(index=False))
 
 
@@ -33,6 +36,7 @@ def search_v2(
     encode_fn,
     search_fn,
     nb_queries: int | None = 5,
+    seed: int | None = None,
     add_text: bool = False,
     **encoder_kwargs,
 ) -> dict:
@@ -44,14 +48,10 @@ def search_v2(
     `None`, evaluates the entire query set silently.
 
     Args:
-        encode_fn (Callable): Corpus encoding function returning
-            `(X_corpus, encoder, doc_ids, doc_titles)`.
-        search_fn (Callable): Search function scoring candidate documents for a
-            query and returning a DataFrame with `"id"`, `"score"`, and
-            `"title"` columns.
-        nb_queries (int | None, optional): Number of random queries to sample
-            and display in the terminal. Evaluates all queries without printing
-            if `None`. Defaults to 5.
+        encode_fn (Callable): Corpus encoding function returning `(X_corpus, encoder, doc_ids, doc_titles)`.
+        search_fn (Callable): Search function scoring candidate documents for a query and returning a DataFrame with `"id"`, `"score"`, and `"title"` columns.
+        nb_queries (int | None, optional): Number of random queries to sample and display in the terminal. Evaluates all queries without printing if `None`. Defaults to 5.
+        seed (int | None, optional): a seed to always choose the same `nb_queries` queries. If None, the choice is completely random. Defaults to None.
         add_text (bool, optional): Whether to include document abstracts/texts in
             addition to titles during encoding. Defaults to False.
         **encoder_kwargs: Additional keyword arguments forwarded directly to
@@ -69,8 +69,9 @@ def search_v2(
 
     if nb_queries is None:
         query_keys = list(qrels.keys())
-    else:  # get random keys
-        query_keys = random.sample(list(qrels.keys()), k=nb_queries)
+    else:  # get random keys``
+        rng = random.Random(seed)
+        query_keys = rng.sample(list(qrels.keys()), k=nb_queries)
 
     results = {}
     for q_id in query_keys:
@@ -122,6 +123,16 @@ if __name__ == "__main__":
     # print("===== Results Transformer (only titles) =====")
     # compute_metrics(results_dense)
 
+    # results_gnn = search_v2(
+    #     encode_fn=encode_gnn,
+    #     search_fn=search_engine_transformer,
+    #     nb_queries=None,
+    #     add_text=False,
+    #     model_name="BAAI/bge-base-en-v1.5",
+    # )
+    # print("===== Results GNN (only titles) =====")
+    # compute_metrics(results_gnn)
+
     # print("")
 
     # results_sparse = search_v2(
@@ -144,22 +155,38 @@ if __name__ == "__main__":
     # print("===== Results Transformer (including abstracts) =====")
     # compute_metrics(results_dense)
 
-    results_gnn = search_v2(
-        encode_fn=encode_gnn,
-        search_fn=search_engine_transformer,
-        nb_queries=None,
-        add_text=False,
-        model_name="BAAI/bge-base-en-v1.5",
-    )
-    print("===== Results GNN (only titles) =====")
-    compute_metrics(results_gnn)
+    # results_gnn = search_v2(
+    #     encode_fn=encode_gnn,
+    #     search_fn=search_engine_transformer,
+    #     nb_queries=None,
+    #     add_text=True,
+    #     model_name="BAAI/bge-base-en-v1.5",
+    # )
+    # print("===== Results GNN (including abstracts) =====")
+    # compute_metrics(results_gnn)
 
-    results_gnn_2 = search_v2(
+    search_v1(
         encode_fn=encode_gnn,
         search_fn=search_engine_transformer,
-        nb_queries=None,
+        query=query,
         add_text=True,
         model_name="BAAI/bge-base-en-v1.5",
     )
-    print("===== Results GNN (including abstracts) =====")
-    compute_metrics(results_gnn_2)
+
+    search_v2(
+        encode_fn=encode_matrix_tfidf,
+        search_fn=search_engine_sparse,
+        nb_queries=5,
+        seed=42,
+        add_text=True,
+        model_name="BAAI/bge-base-en-v1.5",
+    )
+
+    search_v2(
+        encode_fn=encode_gnn,
+        search_fn=search_engine_transformer,
+        nb_queries=5,
+        seed=42,
+        add_text=True,
+        model_name="BAAI/bge-base-en-v1.5",
+    )
