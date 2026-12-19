@@ -20,3 +20,6 @@ dataset.zip
 
 # Centrale Lyon subject
 BE_CS2.ipynb
+
+*.npy
+.ipynb_checkpoints/

@@ -132,3 +132,24 @@ def plot_macro_roc_curve(
     plt.tight_layout()
     # plt.savefig(save_path, dpi=150)
     plt.show()
+
+
+def hidden_positives_results(results: dict, queries: dict) -> dict:
+    """Keep only the 'hidden' relevant documents: the ones which are not already given in the references of the query (queries.jsonl).
+    The queries without any hidden relevant document are removed.
+
+    Args:
+        results (dict): the results of the search (see search_v2 and search_v3 in main.py).
+        queries (dict): the queries.
+
+    Returns:
+        dict: the results without the relevant documents already known.
+    """
+    hidden_results = {}
+    for q_id, result in results.items():
+        references = queries[q_id]["metadata"]["references"]
+        is_known = result["id"].isin(references) & (result["relevant"] == 1)
+        hidden_result = result[~is_known]
+        if (hidden_result["relevant"] == 1).sum() > 0:
+            hidden_results[q_id] = hidden_result
+    return hidden_results
