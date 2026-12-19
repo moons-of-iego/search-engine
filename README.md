@@ -409,3 +409,14 @@ Ce projet met en évidence l'impact décisif du choix de représentation sur la 
 - **ColBERTv2** fait nettement moins bien que `all-MiniLM-L6-v2` : un modèle plus élaboré n'est pas forcément meilleur, et les données d'entraînement comptent davantage que l'architecture.
 
 Pour aller plus loin, plusieurs pistes restent ouvertes et n'ont pas été explorées faute de temps: l'indexation des embeddings denses via un _vector store_ (type **FAISS**) pour passer à l'échelle sur l'ensemble du corpus, la combinaison hybride des scores creux et denses (_reranking_), ou un réglage plus fin des hyperparamètres et de la fonction de perte du GNN. Côté graphe, on pourrait combiner la similarité textuelle et le nombre de chemins à 2 sauts, régler le coefficient $\alpha$ de l'enrichissement, ou tester SPECTER, entraîné sur des paires d'articles qui se citent.
+
+---
+
+## Utilisation de l'IA
+
+Conformément à la charte de Centrale Lyon, nous précisons ici tous les usages de l'IA dans ce projet :
+-- Dans le fichier src.loader, l'IA a été utilisée pour construire la fonction utilitaire de mise en cache du dataset afin de ne le télécharger qu'une seule fois.
+-- L'IA a également été utilisée pour construire toutes fonctions de tracé de graphe (notamment dans le module src.analyser), le développement à la main de celles-ci n'apportant pas de grande valeur ajoutée. Le choix des courbes à tracer est bien issu d'une réflexion du groupe, et pas d'une décision de l'IA: celle-ci a uniquement été utilisée pour l'écriture.
+-- L'IA a été utilisée pour standardiser les fonctions search_v1 et search_v2 du module main afin de pouvoir les utiliser avec n'importe quel couple encodeur / moteur. La logique "machine learning" de celles-ci n'a pas été modifiée, et avait déjà été développée à la main (voir l'historique de commits). L'apport de l'IA a été l'ajout des paramètres fonctionnels encode_fn et search_fn permettant cette standardisation. Les docstrings de ces fonctions sont donc également faites par IA, sur le modèle de la docstring écrite à la main pré-existante. Tous les autres docstrings de fonctions sont écrites à la main.
+-- Enfin, l'IA a été utilisée pour construire les tableaux présents dans le README sur la base de captures d'écran du terminal contenant les métriques obtenues par les différents modèles développés.
+-- L'IA a été utilisée pour la rédaction du code de la partie GNN, nous avons voulu vérifier rapidement son gain potentiel avant tout approfondissement
