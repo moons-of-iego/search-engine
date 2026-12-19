@@ -189,6 +189,60 @@ def encode_dense_matrix(
     return X_corpus, model, doc_ids, doc_data
 
 
+
+def get_neighbors(doc: dict, corpus: dict) -> list[str]:
+    """Get the neighbors of a document in the citation graph (the documents it cites and the documents citing it) which are in the corpus.
+
+    Args:
+        doc (dict): the document (from corpus.jsonl or queries.jsonl).
+        corpus (dict): the corpus documents.
+
+    Returns:
+        list[str]: the ids of the neighbors which are in the corpus.
+    """
+    neighbors = doc["metadata"]["references"] + doc["metadata"]["cited_by"]
+    return [doc_id for doc_id in neighbors if doc_id in corpus]
+
+
+def encode_dense_matrix_enriched(
+    corpus: dict,
+    add_text: bool = False,
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+    alpha: float = 0.5,
+):
+    """Encode corpus data on a sentence-transformer embedding enriched with the citation graph.
+    The embedding of each document becomes: alpha * its own embedding + (1 - alpha) * the mean embedding of its neighbors in the corpus.
+
+    Args:
+        add_text (bool): Set to True to include the abstract on the data to encode. If False, only the titles are considered. Defaults to False.
+        model_name (str): The model to use. Defaults to `sentence-transformers/all-MiniLM-L6-v2`.
+        alpha (float, optional): the weight of the document's own embedding (1 means no enrichment). Defaults to 0.5.
+
+    Returns:
+        np.ndarray: the enriched embedding.
+        SentenceTransformer: the model.
+        list[str]: the document's ids.
+        list[str]: the document's data (only the title, or the title + the text)
+    """
+    X_corpus, model, doc_ids, doc_data = encode_dense_matrix(
+        corpus, add_text, model_name
+    )
+    id_to_idx = {doc_id: idx for idx, doc_id in enumerate(doc_ids)}
+
+    print("* Enriching dense matrix embedding with the citation graph ...")
+    X_enriched = X_corpus.copy()
+    for idx, doc_id in enumerate(doc_ids):
+        neighbors = get_neighbors(corpus[doc_id], corpus)
+        if len(neighbors) > 0:
+            neighbors_indices = [id_to_idx[neighbor] for neighbor in neighbors]
+            neighbors_mean = X_corpus[neighbors_indices].mean(axis=0)
+            X_enriched[idx] = alpha * X_corpus[idx] + (1 - alpha) * neighbors_mean
+
+    # --- normalize again, so that the dot product is still the cosine similarity ---
+    X_enriched = X_enriched / np.linalg.norm(X_enriched, axis=1, keepdims=True)
+
+    return X_enriched, model, doc_ids, doc_data
+
 if __name__ == "__main__":
     corpus, _, _ = load_dataset()
     X_corpus, vectoriser, doc_ids = encode_matrix(corpus)

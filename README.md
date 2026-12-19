@@ -16,7 +16,16 @@ Ce projet consiste à concevoir un **moteur de recherche sémantique** appliqué
 
 L'objectif est de faire remonter préférentiellement les 5 citations pertinentes en tête de classement, en explorant progressivement plusieurs familles de représentations (**approches creuses**, **représentations denses** et **information de structure** via le graphe de citations).
 
+Le travail a été réparti de la façon suivante :
+
+- **Maxence** : chargement et analyse des données, encodages creux et denses, moteurs de recherche, métriques et fonctions d'évaluation, ajout des résumés et du modèle `BAAI/bge-base-en-v1.5` ;
+- **Mathis** : parties 1 à 5 du sujet dans un notebook, puis le GNN (GraphSAGE) ;
+- **Raphaël** : analyse exploratoire et construction du graphe de citations (partie 7), enrichissement par les voisins (partie 8), mesure sur les cités cachés et test de ColBERT.
+
 ---
+
+<details>
+<summary><b>Guide d'installation et d'utilisation</b> (cliquer pour déplier)</summary>
 
 ## Prérequis et installation
 
@@ -63,6 +72,7 @@ L'intégralité des moteurs développés peuvent être testés via deux fonction
 - `search_v2` permet de lancer plusieurs recherches sur les requêtes contenues dans le fichier `valid.tsv` du dataset. La fonction peut être utilisée de deux façons:
   - un mode "affichage": celui-ci permet d'effectuer la recherche sur un échantillon aléatoire de requêtes et d'afficher les documents classés dans l'ordre de score décroissant calculé par le modèle. C'est utile pour obtenir des exemples concrets des performances du moteur de recherche.
   - un mode "résultats": celui-ci permet d'effectuer "silencieusement" la recherche sur l'intégralité du dataset de requêtes. C'est utile pour calculer les métriques sur l'intégralité du dataset afin de connaître les performances du moteur.
+- `search_v3` est identique à `search_v2`, mais transmet au moteur la requête complète (titre et métadonnées) et non son seul titre. Elle est utilisée par le moteur enrichi par les voisins, qui a besoin des références de la requête.
 
 ### Modèles et paramètres disponibles
 
@@ -75,6 +85,7 @@ Le tableau ci-dessous recense les modèles disponibles et les fonctions associé
 | **Bag of Words (BoW)**        | Creux (_sparse_)  | `encode_matrix`       | `search_engine_sparse`      | —                                                                                                    |
 | **TF-IDF**                    | Creux (_sparse_)  | `encode_matrix_tfidf` | `search_engine_sparse`      | —                                                                                                    |
 | **Sentence-Transformers**     | Dense             | `encode_dense_matrix` | `search_engine_transformer` | `model_name: str` (ex. `"sentence-transformers/all-MiniLM-L6-v2"`, `"BAAI/bge-base-en-v1.5"`), autre |
+| **Transformer enrichi par les voisins** (avec `search_v3`) | Dense / Structure | `encode_dense_matrix_enriched` | `search_engine_transformer_enriched` | `model_name: str`, `alpha: float` (poids de l'embedding propre, `0.5` par défaut) |
 | **GNN (Graphe de citations)** | Dense / Structure | `encode_gnn`          | `search_engine_transformer` | `model_name: str` (ex. `"sentence-transformers/all-MiniLM-L6-v2"`, `"BAAI/bge-base-en-v1.5"`), autre |
 
 #### Paramètres communs à tous les modèles (`search_v2`)
@@ -123,6 +134,16 @@ results = search_v2(
 compute_metrics(results)
 ```
 
+### Autres modules exécutables
+
+```bash
+uv run -m src.graph          # statistiques et centralités du graphe de citations (partie 7)
+uv run -m src.analyser       # analyse des données et analyse exploratoire du graphe (figures)
+uv run -m src.ColBERT_true   # moteur ColBERT
+```
+
+</details>
+
 ## Détail du code développé
 
 ### Chargement des données
@@ -132,6 +153,8 @@ Le chargement est réalisé par la fonction `load_dataset` du module `src.loader
 ### Analyse des données
 
 L'analyse est réalisée par le module `src.analyser`. L'analyse se limite strictement à la sous-partie "_2. Exploration des données et premier encodage_" des consignes du BE.
+
+Ce module est complété par une analyse exploratoire du graphe de citations (`get_candidates_infos`, `print_graph_signals`, `plot_genealogy_tree`, `plot_who_cites_whom`, etc.), dont les résultats sont présentés plus bas.
 
 ### Encodage
 
@@ -161,6 +184,14 @@ Tous les encodages développés sont dans le module `src.encoder`
 
 - `encode_gnn` enrichit l'encodage dense du Transformer en exploitant le graphe des citations du corpus. Il utilise une architecture GraphSAGE qui agrège l'embedding initial de chaque article avec la moyenne des embeddings de ses voisins via une matrice d'adjacence normalisée (le voisinage étant défini par les citations). Ce graphe est entraîné de façon auto-supervisée sur les liens de citations en utilisant les titres des articles comme requêtes.
 
+#### Encodage enrichi par les voisins
+
+- `encode_dense_matrix_enriched` part de l'encodage dense (`all-MiniLM-L6-v2`, titres seuls) et remplace l'embedding $v$ de chaque article par un mélange avec la moyenne $\bar{v}$ des embeddings de ses voisins (références et citants présents dans le corpus) : $v' = \alpha \, v + (1 - \alpha) \, \bar{v}$, avec $\alpha = 0.5$, puis renormalisation. Le moteur `search_engine_transformer_enriched` applique le même mélange à la requête, à partir des références et citants fournis dans `queries.jsonl`. C'est l'équivalent d'une couche de GNN sans apprentissage. Il est évalué avec `search_v3`, qui transmet au moteur la requête complète pour qu'il puisse lire ses références.
+
+#### Encodage multi-vecteurs ColBERT
+
+- `src/ColBERT_true.py` encode chaque titre en une matrice (un vecteur par token) avec le modèle `colbert-ir/colbertv2.0` et la classe `MultiVectorEncoder` de `sentence-transformers`, puis classe les candidats selon le score MaxSim : pour chaque token de la requête, on retient la similarité avec le token le plus proche du document, puis on somme sur tous les tokens de la requête. Le code est adapté de celui de la documentation officielle de ColBERT (`src/ColBERT_bibliooriginelle.py`), dont la bibliothèque `colbert-ai` est incompatible avec Python `3.13`.
+
 ### Détail sur le GNN
 
 Hormis l'encodage dans le module dédié, toutes les méthodes liées au GNN sont développées dans le module `src.gnn`.
@@ -169,6 +200,10 @@ Ce module dispose de fonctions permettant la construction du graphe d'adjacences
 
 Le module dispose également de la classe `SAGE` construisant le réseau de neurones.
 Enfin, la classe `GNNQueryEncoder` formate correctement les sorties de l'encodeur GNN pour que celles-ci puissent directement être intégrées au reste du pipeline sans devoir réaliser d'autres adaptations.
+
+### Graphe de citations
+
+Le module `src.graph` construit le graphe orienté des citations avec `networkx` (`build_graph`), à partir des références et des citants des articles et des requêtes : un arc `u → v` signifie « `u` cite `v` ». Les articles extérieurs au jeu de données (connus seulement par leur identifiant) reliés à un seul document sont retirés : ils ne relient rien entre eux, et les conserver alourdit fortement le graphe (~5 millions de liens). Le graphe est mis en cache (`load_graph`), puis décrit par sa taille, sa densité et ses degrés (`graph_stats`) et par trois mesures de centralité (`compute_centralities`) : le degré entrant, le PageRank et l'autorité HITS.
 
 ### Moteur de recherche
 
@@ -182,6 +217,8 @@ Ils ont la même structure: ils réalisent l'encodage de la requête d'entrée d
 Les métriques de performance sont développées dans le module `src.metrics`.
 
 La performance est mesurée par 4 métriques: la précision, le rappel, la F-mesure et l'AUC. Une fonction permet aussi de tracer la courbe ROC moyenne sur toutes les requêtes, chacune calculée sur son mini-corpus.
+
+La fonction `hidden_positives_results` permet de mesurer les performances sur les seuls **cités cachés**. En effet, chaque requête est livrée avec sa liste de références (`queries.jsonl`), qui contient déjà **65,5 %** des articles cités : un moteur qui exploite ces métadonnées peut donc retrouver une partie des réponses sans les « chercher ». La fonction retire de chaque mini-corpus les cités déjà présents dans cette liste et ne garde que les requêtes qui ont encore au moins un cité caché (1 190 cités cachés au total pour 700 requêtes).
 
 ## Résultats
 
@@ -260,6 +297,86 @@ Le GNN n'améliore pas les métriques obtenues avec la solution par représentat
 La précision et le rappel (et donc le F1-Score) se concentrent sur le top 5 des articles remontés par le moteur: plus le top 5 contient de vrais positifs, plus ces métriques s'améliorent. Dans le cas présent, cela veut dire qu'en moyenne sur les 700 requêtes, le GNN a plus de faux positifs et manque des vrais positifs dans son top 5.
 La courbe ROC se base sur l'intégralité du "mini-corpus" sur lequel le modèle fait sa décision (en moyenne 30 articles). Si elle est améliorée, cela signifie que les vrais positifs manqués dans le top 5 (les faux négatifs) sont classés plus haut par le GNN que par le Transformer. Concrètement, si le Transformer "rate" un vrai positif, il pourra le classer très bas (par exemple en 20e position). Quand le GNN se trompe, il classe en général mieux (par exemple 7e).
 
+### Analyse exploratoire du graphe de citations
+
+Inspirée d'une vidéo de la chaîne Fouloscopie consacrée à la « science de la science », cette analyse cherche ce qui distingue, en dehors du texte, un article cité d'un article tiré au hasard. Pour chaque couple (requête, candidat) de `valid.tsv`, quatre indices sont calculés à partir des métadonnées.
+
+| Indice                                                          |    Cités     | Non cités |
+| :-------------------------------------------------------------- | :----------: | :-------: |
+| Nombre de citations reçues (médiane)                            |    `340`     |   `15`    |
+| Candidat publié après la requête                                |   `0.7 %`    | `34.5 %`  |
+| Candidat cité par une référence de la requête (chemin à 2 sauts)\* | **`99.3 %`** |  `0.0 %`  |
+| Candidat cité avec la requête par un même article (co-citation)\*  |   `25.4 %`   |  `0.1 %`  |
+
+\* calculé sur les cités cachés, c'est-à-dire absents de la liste de références fournie avec la requête.
+
+![Citations reçues et écart d'années entre requête et candidat](results/graph_signals.png)
+
+> En vert les cités, en orange les non cités. Les cités sont nettement plus populaires : c'est l'« attachement préférentiel », un article déjà très cité ayant plus de chances de l'être à nouveau. Un article ne pouvant citer que le passé, un tiers des non cités sont postérieurs à la requête (à gauche du trait rouge) et peuvent être écartés sans perdre de vrai positif.
+
+![Arbre généalogique de la requête « Massive MIMO Has Unlimited Capacity »](results/genealogy_tree.png)
+
+> Surtout, la structure du graphe sépare presque parfaitement les deux classes. Sur cet exemple, la requête est en haut, ses références au milieu, et les candidats en bas : chaque cité caché (étoile) est cité par au moins une référence de la requête (trait vert), alors qu'aucun non cité (croix) ne l'est.
+
+Enfin, en regroupant les articles en 8 thèmes (TFxIDF des titres, réduction par SVD puis k-means), seules **41,8 %** des citations restent dans le thème de la requête, et une citation hors thème ressemble deux fois moins à la requête (similarité moyenne `0.178` contre `0.334`). Ce sont précisément ces citations que les moteurs purement textuels manquent.
+
+### Graphe de citations (partie 7)
+
+| Indicateur                          |      Valeur       |
+| :---------------------------------- | :---------------: |
+| Nœuds                               |    `1 014 562`    |
+| Arcs                                |    `3 292 127`    |
+| Densité                             |   `3.2 × 10⁻⁶`    |
+| Degré moyen (entrant = sortant)     |      `3.24`       |
+| Variance du degré entrant / sortant | `8 095` / `6.26`  |
+
+| Centralité      | Ce qu'elle mesure                                     | Articles en tête                                                                     |
+| :-------------- | :---------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| Degré entrant   | le nombre de citations reçues                         | BLAST, LIBSVM, CLUSTAL W                                                             |
+| PageRank        | être cité par des articles eux-mêmes centraux         | l'article de Hubel et Wiesel sur le cortex visuel du chat (1962), _Statistical learning theory_ |
+| Autorité (HITS) | être cité par de bons « hubs », qui citent beaucoup d'autorités | AlexNet, VGG, ResNet                                                       |
+
+Le graphe est extrêmement creux et très inégal : la variance du degré entrant écrase celle du degré sortant, car aucun article ne cite plus de 10 documents (les listes de références sont tronquées à 10 dans les données) alors que quelques articles sont cités des dizaines de milliers de fois. Les trois centralités font ressortir trois familles d'articles : des outils pour le degré entrant, les « ancêtres » de longues chaînes de citations pour le PageRank, et la communauté la plus dense du graphe (l'apprentissage profond) pour HITS. Le degré entrant et le PageRank classent les articles presque de la même façon (corrélation de Spearman de `0.97`), HITS beaucoup moins (`0.67`).
+
+### Approche par enrichissement des voisins (partie 8)
+
+Les résultats suivants comparent le moteur Transformer (`all-MiniLM-L6-v2`, titres seuls) et sa version enrichie par les voisins dans le graphe de citations.
+
+| Métrique        | Transformer | Transformer enrichi |     Gain relatif     |
+| :-------------- | :---------: | :-----------------: | :------------------: |
+| **Precision@5** |  `0.8097`   |    **`0.9180`**     | +13.4 % (`+0.1083`)  |
+| **Recall@5**    |  `0.8217`   |    **`0.9309`**     | +13.3 % (`+0.1092`)  |
+| **F1@5**        |  `0.8147`   |    **`0.9233`**     | +13.3 % (`+0.1087`)  |
+| **ROC AUC**     |  `0.9595`   |    **`0.9907`**     |  +3.3 % (`+0.0313`)  |
+
+Ce gain doit cependant être interprété avec prudence : le moteur enrichi rapproche la requête de ses références, qui contiennent déjà 65,5 % des cités. La comparaison est donc refaite sur les seuls cités cachés.
+
+| Métrique (cités cachés) | Transformer | Transformer enrichi |     Gain relatif     |
+| :---------------------- | :---------: | :-----------------: | :------------------: |
+| **Precision@5**         |  `0.3867`   |    **`0.4386`**     | +13.4 % (`+0.0519`)  |
+| **Recall@5**            |  `0.8436`   |    **`0.9543`**     | +13.1 % (`+0.1107`)  |
+| **F1@5**                |  `0.5103`   |    **`0.5780`**     | +13.3 % (`+0.0677`)  |
+| **ROC AUC**             |  `0.9332`   |    **`0.9797`**     |  +5.0 % (`+0.0466`)  |
+
+![Courbes ROC sur les cités cachés, avant et après enrichissement](results/ROC_AUC_hidden.png)
+
+Le gain se maintient sur les cités cachés, et il est même plus fort sur l'AUC (`+0.0466` contre `+0.0313`) : le graphe aide surtout là où le texte peine. La bande de variabilité de la courbe ROC est aussi deux fois plus étroite (± `0.049` contre ± `0.112`), ce qui signifie que le moteur échoue beaucoup moins souvent sur une requête. La précision@5 reste faible en valeur absolue, mais elle est proche de son plafond (~`0.45`) : il ne reste que peu de cités cachés par requête, donc le top 5 contient forcément des non cités.
+
+Ce résultat contraste avec celui du GNN, qui n'améliore pas le top 5. La différence tient à l'information utilisée : le GNN n'enrichit que les documents du corpus et encode la requête à partir de son seul texte, alors que l'enrichissement exploite aussi les références fournies avec la requête. Il répond donc à une tâche légèrement différente : **compléter une bibliographie partiellement connue**. Ce cadre est légitime si l'on considère qu'une publication requête est accompagnée d'une partie de sa bibliographie, mais pas pour un article dont on ne connaîtrait que le titre.
+
+### Approche multi-vecteurs : ColBERT
+
+Pour explorer la piste d'une approche neuronale dédiée à la recherche d'information, le modèle ColBERTv2 (`colbert-ir/colbertv2.0`) a été testé sur les titres seuls. Contrairement aux modèles précédents, il ne résume pas un titre en un seul vecteur mais conserve un vecteur par token (« late interaction »).
+
+| Métrique (cités cachés) | Transformer (`all-MiniLM-L6-v2`) | ColBERTv2 |    Écart relatif     |
+| :---------------------- | :------------------------------: | :-------: | :------------------: |
+| **Precision@5**         |           **`0.3867`**           | `0.2604`  | -32.7 % (`-0.1263`)  |
+| **Recall@5**            |           **`0.8436`**           | `0.5691`  | -32.5 % (`-0.2745`)  |
+| **F1@5**                |           **`0.5103`**           | `0.3435`  | -32.7 % (`-0.1668`)  |
+| **ROC AUC**             |           **`0.9332`**           | `0.7604`  | -18.5 % (`-0.1728`)  |
+
+ColBERT fait nettement moins bien que le Transformer. Deux raisons peuvent l'expliquer. D'abord les données d'entraînement : ColBERTv2 a été entraîné sur MS MARCO (des questions posées à un moteur de recherche web et des passages de pages web), alors que `all-MiniLM-L6-v2` a notamment été entraîné sur 52 millions de paires (titre d'un article, titre d'un article qu'il cite) issues de S2ORC ([documentation ici](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)), c'est-à-dire exactement notre tâche. Ensuite, le score MaxSim compare la requête et le document token par token : il favorise les documents qui reprennent les mots de la requête, alors que les cités cachés sont souvent ceux qui emploient d'autres mots, sur des titres très courts.
+
 ### Conclusion
 
 Ce projet met en évidence l'impact décisif du choix de représentation sur la qualité d'un moteur de recherche scientifique :
@@ -267,5 +384,8 @@ Ce projet met en évidence l'impact décisif du choix de représentation sur la 
 - **Le passage d'une approche creuse à une approche dense** constitue le gain majeur du projet (`F1@5` passant de `0.5332` avec TF-IDF à `0.8147` avec `all-MiniLM-L6-v2` sur titres seuls, soit `+52,8 %`).
 - **L'ajout des résumés** profite fortement au modèle creux (`+19,3 %` sur le `F1@5`), mais ne bénéficie à l'approche dense qu'à condition d'utiliser un encodeur doté d'une fenêtre de contexte et d'une dimension suffisantes (`BAAI/bge-base-en-v1.5`, qui atteint notre meilleur compromis global avec **`F1@5 = 0.8261`** et **`Precision@5 = 0.8211`**).
 - **L'intégration du graphe de citations via un GNN (GraphSAGE)** n'améliore pas le classement sur le top 5 par rapport à `BAAI/bge-base-en-v1.5` seul, mais offre la meilleure **`ROC AUC` globale (`0.9639`)**, indiquant un meilleur repêchage des articles pertinents manqués hors du top 5.
+- **L'analyse du graphe de citations** montre que la structure sépare presque parfaitement les cités des non cités (chemin à 2 sauts pour `99.3 %` des cités cachés contre `0.0 %` des non cités).
+- **L'enrichissement par les voisins**, qui mélange l'embedding de chaque article et de la requête avec celui de ses références et citants, donne les meilleurs résultats du projet (**`F1@5 = 0.9233`**, **`ROC AUC = 0.9907`**), y compris sur les seuls cités cachés (`ROC AUC` passant de `0.9332` à `0.9797`). Il exploite cependant les références fournies avec la requête : il répond à la tâche de compléter une bibliographie partiellement connue.
+- **ColBERTv2** fait nettement moins bien que `all-MiniLM-L6-v2` : un modèle plus élaboré n'est pas forcément meilleur, et les données d'entraînement comptent davantage que l'architecture.
 
-Pour aller plus loin, plusieurs pistes restent ouvertes et n'ont pas été explorées faute de temps: l'indexation des embeddings denses via un _vector store_ (type **FAISS**) pour passer à l'échelle sur l'ensemble du corpus, la combinaison hybride des scores creux et denses (_reranking_), ou un réglage plus fin des hyperparamètres et de la fonction de perte du GNN.
+Pour aller plus loin, plusieurs pistes restent ouvertes et n'ont pas été explorées faute de temps: l'indexation des embeddings denses via un _vector store_ (type **FAISS**) pour passer à l'échelle sur l'ensemble du corpus, la combinaison hybride des scores creux et denses (_reranking_), ou un réglage plus fin des hyperparamètres et de la fonction de perte du GNN. Côté graphe, on pourrait combiner la similarité textuelle et le nombre de chemins à 2 sauts, régler le coefficient $\alpha$ de l'enrichissement, ou tester SPECTER, entraîné sur des paires d'articles qui se citent.
