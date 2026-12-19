@@ -364,6 +364,31 @@ Le gain se maintient sur les cités cachés, et il est même plus fort sur l'AUC
 
 Ce résultat contraste avec celui du GNN, qui n'améliore pas le top 5. La différence tient à l'information utilisée : le GNN n'enrichit que les documents du corpus et encode la requête à partir de son seul texte, alors que l'enrichissement exploite aussi les références fournies avec la requête. Il répond donc à une tâche légèrement différente : **compléter une bibliographie partiellement connue**. Ce cadre est légitime si l'on considère qu'une publication requête est accompagnée d'une partie de sa bibliographie, mais pas pour un article dont on ne connaîtrait que le titre.
 
+L'enrichissement par les voisins est ensuite refait avec le modèle \texttt{BAAI/bge-base-en-v1.5} (titres seuls, mêmes réglages : $\alpha = 0{,}5$, graphe complet) qui était le meilleur encodeur dense avant enrichissement. Le gain se cumule : sur toutes les cités, le moteur atteint $F1@5 = 0{,}9309$ et $\mathrm{AUC} = 0{,}9921$, contre $0{,}9233$ et $0{,}9907$ avec \texttt{all-MiniLM-L6-v2}. Le meilleur encodeur de texte reste donc le meilleur une fois le graphe ajouté : l'enrichissement et la qualité de l'embedding sont complémentaires. Les écarts restent cependant faibles en valeur absolue, du même ordre que la variabilité de l'AUC entre requêtes (bande de $\pm 0{,}049$ de la courbe ROC) : on peut conclure que \texttt{bge-base-en-v1.5} est au moins aussi bon que \texttt{all-MiniLM-L6-v2} avec l'enrichissement, et légèrement meilleur sur toutes les métriques, sans que l'écart soit clairement significatif.
+
+\begin{table}[h]
+\centering
+\caption{Moteur enrichi par les voisins : \texttt{all-MiniLM-L6-v2} contre \texttt{bge-base-en-v1.5} (titres seuls, $\alpha = 0{,}5$).}
+\label{tab:enrichi-bge}
+\begin{tabular}{lccc}
+\toprule
+Métrique & MiniLM enrichi & BGE enrichi & Gain relatif \\
+\midrule
+\multicolumn{4}{l}{\textit{Toutes les cités}} \\
+Precision@5 & 0,9180 & \textbf{0,9254} & $+0{,}8\,\%$ ($+0{,}0074$) \\
+Recall@5    & 0,9309 & \textbf{0,9389} & $+0{,}9\,\%$ ($+0{,}0080$) \\
+F1@5        & 0,9233 & \textbf{0,9309} & $+0{,}8\,\%$ ($+0{,}0076$) \\
+ROC AUC     & 0,9907 & \textbf{0,9921} & $+0{,}1\,\%$ ($+0{,}0014$) \\
+\midrule
+\multicolumn{4}{l}{\textit{Cités cachés uniquement}} \\
+Precision@5 & 0,4386 & \textbf{0,4437} & $+1{,}2\,\%$ ($+0{,}0051$) \\
+Recall@5    & 0,9543 & \textbf{0,9661} & $+1{,}2\,\%$ ($+0{,}0118$) \\
+F1@5        & 0,5780 & \textbf{0,5848} & $+1{,}2\,\%$ ($+0{,}0068$) \\
+ROC AUC     & 0,9797 & \textbf{0,9843} & $+0{,}5\,\%$ ($+0{,}0046$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 ### Approche multi-vecteurs : ColBERT
 
 Pour explorer la piste d'une approche neuronale dédiée à la recherche d'information, le modèle ColBERTv2 (`colbert-ir/colbertv2.0`) a été testé sur les titres seuls. Contrairement aux modèles précédents, il ne résume pas un titre en un seul vecteur mais conserve un vecteur par token (« late interaction »).
